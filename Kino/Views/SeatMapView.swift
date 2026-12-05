@@ -1,0 +1,160 @@
+import SwiftUI
+
+/// Zeichnet einen Saalplan. Im Normalmodus als Heatmap der Bewertungen,
+/// im Editiermodus zum Ein-/Ausblenden von Rasterzellen (Gänge, Lücken).
+struct SeatMapView: View {
+    let layout: HallLayout
+    var ratings: [SeatPosition: [SeatRating]] = [:]
+    var criterion: Criterion? = nil
+    var selected: SeatPosition? = nil
+    var isEditing: Bool = false
+    var onTap: (SeatPosition) -> Void
+
+    @State private var availableWidth: CGFloat = 0
+
+    private let spacing: CGFloat = 4
+    private let labelWidth: CGFloat = 22
+
+    /// Sitzgröße passt sich der Breite an (max. 26 pt); erst unter 14 pt wird horizontal gescrollt.
+    private var cellWidth: CGFloat {
+        guard availableWidth > 0, layout.columns > 0 else { return 26 }
+        let fixed = 2 * labelWidth + 8 + spacing * CGFloat(layout.columns + 1)
+        return min(26, max(14, (availableWidth - fixed) / CGFloat(layout.columns)))
+    }
+
+    private var cellHeight: CGFloat { cellWidth * 0.92 }
+
+    var body: some View {
+        ScrollView(.horizontal) {
+            map.frame(minWidth: availableWidth)
+        }
+        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { availableWidth = $0 }
+    }
+
+    private var map: some View {
+        VStack(spacing: spacing) {
+            screen
+                .padding(.bottom, 10)
+            ForEach(0..<layout.rows, id: \.self) { row in
+                HStack(spacing: spacing) {
+                    rowLabel(row)
+                    ForEach(0..<layout.columns, id: \.self) { column in
+                        cell(SeatPosition(row: row, column: column))
+                    }
+                    rowLabel(row)
+                }
+            }
+        }
+        .padding(.vertical, 8)
+        .padding(.horizontal, 4)
+    }
+
+    private var screen: some View {
+        VStack(spacing: 2) {
+            Capsule()
+                .fill(.secondary.opacity(0.5))
+                .frame(height: 5)
+                .padding(.horizontal, 30)
+            Text("Leinwand")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private func rowLabel(_ row: Int) -> some View {
+        Text(layout.rowLabel(row))
+            .font(.caption2.monospacedDigit())
+            .foregroundStyle(.secondary)
+            .frame(width: labelWidth)
+    }
+
+    @ViewBuilder
+    private func cell(_ p: SeatPosition) -> some View {
+        let isSeat = layout.isSeat(p)
+        if isEditing {
+            Button { onTap(p) } label: {
+                RoundedRectangle(cornerRadius: 5)
+                    .fill(isSeat ? Color.accentColor : Color.clear)
+                    .overlay {
+                        if !isSeat {
+                            RoundedRectangle(cornerRadius: 5)
+                                .strokeBorder(.secondary.opacity(0.4), style: StrokeStyle(lineWidth: 1, dash: [3]))
+                        }
+                    }
+                    .frame(width: cellWidth, height: cellHeight)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(isSeat ? layout.label(p) : "Lücke")
+        } else if isSeat {
+            let score = ratings[p]?.average(for: criterion)
+            let isSelected = p == selected
+            Button { onTap(p) } label: {
+                SeatShape()
+                    .fill(score.map(ScoreColor.color(for:)) ?? Color.secondary.opacity(0.18))
+                    .overlay {
+                        if isSelected {
+                            SeatShape().stroke(Color.primary, lineWidth: 2.5)
+                            Image(systemName: "checkmark")
+                                .font(.caption2.bold())
+                                .foregroundStyle(.white)
+                                .shadow(radius: 1)
+                        }
+                    }
+                    .frame(width: cellWidth, height: cellHeight)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(layout.label(p))
+            .accessibilityValue(score.map { "Bewertung \($0.scoreText) von 5" } ?? "nicht bewertet")
+        } else {
+            Color.clear.frame(width: cellWidth, height: cellHeight)
+        }
+    }
+}
+
+/// Sitz mit angedeuteter Rückenlehne.
+nonisolated struct SeatShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        let back = CGRect(x: rect.minX, y: rect.minY, width: rect.width, height: rect.height * 0.75)
+        path.addRoundedRect(in: back, cornerSize: CGSize(width: 6, height: 6))
+        let seat = CGRect(x: rect.minX + 2, y: rect.minY + rect.height * 0.6,
+                          width: rect.width - 4, height: rect.height * 0.4)
+        path.addRoundedRect(in: seat, cornerSize: CGSize(width: 3, height: 3))
+        return path
+    }
+}
+
+struct ScoreLegend: View {
+    var body: some View {
+        HStack(spacing: 10) {
+            ForEach(1...5, id: \.self) { score in
+                HStack(spacing: 3) {
+                    SeatShape().fill(ScoreColor.color(for: Double(score)))
+                        .frame(width: 14, height: 13)
+                    Text("\(score)").font(.caption2)
+                }
+            }
+            HStack(spacing: 3) {
+                SeatShape().fill(Color.secondary.opacity(0.18))
+                    .frame(width: 14, height: 13)
+                Text("offen").font(.caption2)
+            }
+        }
+        .foregroundStyle(.secondary)
+    }
+}
+
+/// Picker für Heatmap-Kriterium (nil = Gesamt).
+struct CriterionPicker: View {
+    @Binding var criterion: Criterion?
+
+    var body: some View {
+        Picker("Einfärben nach", selection: $criterion) {
+            Label("Gesamt", systemImage: "star").tag(Criterion?.none)
+            ForEach(Criterion.allCases) { c in
+                Label(c.title, systemImage: c.symbol).tag(Optional(c))
+            }
+        }
+    }
+}
