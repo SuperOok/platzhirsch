@@ -292,3 +292,49 @@ struct StarsDisplay: View {
         }
     }
 }
+
+/// Zeile mit Ja/Nein-Auswahl (offen, Ja, Nein).
+struct YesNoRow: View {
+    let title: String
+    let symbol: String
+    let hint: String
+    @Binding var answer: YesNo
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Label(title, systemImage: symbol)
+                Spacer()
+                Picker(title, selection: $answer) {
+                    ForEach([YesNo.yes, .no, .unknown]) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .fixedSize()
+            }
+            Text(hint)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+    }
+}
+
+/// Sterne-Eingabe mit Titel, Symbol und Erläuterung – für Saal- und Kino-Bewertungen.
+struct StarCriterionRow: View {
+    let title: String
+    let symbol: String
+    let hint: String
+    @Binding var value: Int
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Label(title, systemImage: symbol)
+                Spacer()
+                StarRatingInput(value: $value)
+            }
+            Text(hint)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+    }
+}

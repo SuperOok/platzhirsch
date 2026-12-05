@@ -11,11 +11,15 @@ struct CinemaListView: View {
             List {
                 ForEach(cinemas) { cinema in
                     NavigationLink(value: cinema) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(cinema.name).font(.headline)
-                            Text(subtitle(cinema))
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(cinema.name).font(.headline)
+                                Text(subtitle(cinema))
+                                    .font(.subheadline)
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            if let overall = cinema.overall { ScoreBadge(score: overall) }
                         }
                     }
                 }
@@ -56,6 +60,7 @@ struct CinemaDetailView: View {
     @Bindable var cinema: Cinema
     @State private var showingEdit = false
     @State private var showingAddHall = false
+    @State private var editingRating: CinemaRatingTarget?
 
     var body: some View {
         List {
@@ -66,6 +71,50 @@ struct CinemaDetailView: View {
                     }
                     if !cinema.notes.isEmpty {
                         Text(cinema.notes)
+                    }
+                }
+            }
+
+            Section {
+                ForEach(CinemaCriterion.allCases) { c in
+                    if let avg = cinema.average(for: c) {
+                        HStack {
+                            Label(c.title, systemImage: c.symbol)
+                            Spacer()
+                            StarsDisplay(value: avg)
+                        }
+                    }
+                }
+                ForEach(CinemaFeature.allCases) { f in
+                    let answer = cinema.latestAnswer(for: f)
+                    if answer != .unknown {
+                        LabeledContent {
+                            Text(answer.title)
+                        } label: {
+                            Label(f.title, systemImage: f.symbol)
+                        }
+                    }
+                }
+                Button("Kino bewerten", systemImage: "plus") { editingRating = .new }
+            } header: {
+                Text("Das Kino")
+            } footer: {
+                if cinema.ratings.isEmpty {
+                    Text("Filmangebot, Snacks, Sauberkeit, Atmosphäre, Preis-Leistung, Service und Werbung bewerten.")
+                }
+            }
+
+            if !cinema.ratings.isEmpty {
+                Section("Kino-Bewertungen") {
+                    let ratings = cinema.ratings.sorted { $0.date > $1.date }
+                    ForEach(ratings) { rating in
+                        Button { editingRating = .existing(rating) } label: {
+                            CinemaRatingRow(rating: rating)
+                        }
+                        .tint(.primary)
+                    }
+                    .onDelete { offsets in
+                        offsets.map { ratings[$0] }.forEach(context.delete)
                     }
                 }
             }
@@ -110,6 +159,131 @@ struct CinemaDetailView: View {
         }
         .sheet(isPresented: $showingEdit) { CinemaEditView(cinema: cinema) }
         .sheet(isPresented: $showingAddHall) { HallEditView(cinema: cinema, hall: nil) }
+        .sheet(item: $editingRating) { target in
+            switch target {
+            case .new: CinemaRatingEditView(cinema: cinema)
+            case .existing(let r): CinemaRatingEditView(cinema: cinema, rating: r)
+            }
+        }
+    }
+}
+
+enum CinemaRatingTarget: Identifiable {
+    case new
+    case existing(CinemaRating)
+
+    var id: String {
+        switch self {
+        case .new: "new"
+        case .existing(let r): "\(r.persistentModelID.hashValue)"
+        }
+    }
+}
+
+struct CinemaRatingRow: View {
+    let rating: CinemaRating
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text(rating.date.formatted(date: .abbreviated, time: .omitted))
+                    .font(.subheadline.bold())
+                Spacer()
+                if let overall = rating.overall { ScoreBadge(score: overall) }
+            }
+            let features = CinemaFeature.allCases.filter { rating.answer(for: $0) != .unknown }
+            if !rating.ratedCriteria.isEmpty || !features.isEmpty {
+                HStack(spacing: 10) {
+                    ForEach(rating.ratedCriteria) { c in
+                        Label("\(rating[keyPath: c.keyPath])", systemImage: c.symbol)
+                    }
+                    ForEach(features) { f in
+                        Label(rating.answer(for: f).title, systemImage: f.symbol)
+                    }
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            }
+            if !rating.text.isEmpty {
+                Text(rating.text).font(.callout)
+            }
+        }
+        .padding(.vertical, 2)
+    }
+}
+
+struct CinemaRatingEditView: View {
+    @Environment(\.modelContext) private var context
+    @Environment(\.dismiss) private var dismiss
+    let cinema: Cinema
+    var rating: CinemaRating? = nil
+
+    @State private var values: [CinemaCriterion: Int] = [:]
+    @State private var answers: [CinemaFeature: YesNo] = [:]
+    @State private var text = ""
+    @State private var date = Date.now
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    ForEach(CinemaCriterion.allCases) { c in
+                        StarCriterionRow(title: c.title, symbol: c.symbol, hint: c.hint,
+                                         value: Binding { values[c] ?? 0 } set: { values[c] = $0 })
+                    }
+                } header: {
+                    Text("Bewertung")
+                } footer: {
+                    Text("Nicht bewertete Kriterien zählen nicht in den Schnitt.")
+                }
+                Section("Ausstattung") {
+                    ForEach(CinemaFeature.allCases) { f in
+                        YesNoRow(title: f.title, symbol: f.symbol, hint: f.hint,
+                                 answer: Binding { answers[f] ?? .unknown } set: { answers[f] = $0 })
+                    }
+                }
+                Section("Kommentar") {
+                    TextField("Was macht das Kino aus?", text: $text, axis: .vertical)
+                        .lineLimit(3...10)
+                }
+                DatePicker("Datum", selection: $date, displayedComponents: .date)
+            }
+            .navigationTitle(rating == nil ? "Kino bewerten" : "Bewertung bearbeiten")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Abbrechen", role: .cancel) { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Sichern", role: .confirm) { save() }
+                        .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                                  && values.values.allSatisfy { $0 == 0 }
+                                  && answers.values.allSatisfy { $0 == .unknown })
+                }
+            }
+            .onAppear {
+                if let rating {
+                    for c in CinemaCriterion.allCases { values[c] = rating[keyPath: c.keyPath] }
+                    for f in CinemaFeature.allCases { answers[f] = rating.answer(for: f) }
+                    text = rating.text
+                    date = rating.date
+                }
+            }
+        }
+    }
+
+    private func save() {
+        let target = rating ?? {
+            let r = CinemaRating()
+            context.insert(r)
+            r.cinema = cinema
+            return r
+        }()
+        for c in CinemaCriterion.allCases { target[keyPath: c.keyPath] = values[c] ?? 0 }
+        for f in CinemaFeature.allCases { target[keyPath: f.keyPath] = (answers[f] ?? .unknown).rawValue }
+        target.text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        target.date = date
+        dismiss()
     }
 }
 

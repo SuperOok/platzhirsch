@@ -149,3 +149,16 @@ struct PhotoThumbnail: View {
         }
     }
 }
+
+extension UIImage {
+    /// CGImage mit angewendeter EXIF-Ausrichtung (Screenshots/Fotos können gedreht gespeichert sein).
+    nonisolated func normalizedCGImage() -> CGImage? {
+        if imageOrientation == .up, let cgImage { return cgImage }
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let pixelSize = CGSize(width: size.width * scale, height: size.height * scale)
+        return UIGraphicsImageRenderer(size: pixelSize, format: format).image { _ in
+            draw(in: CGRect(origin: .zero, size: pixelSize))
+        }.cgImage
+    }
+}

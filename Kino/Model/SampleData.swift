@@ -27,12 +27,12 @@ enum SampleData {
         hall.cinema = cinema
 
         let samples: [(Int, Int, [Int], String)] = [
-            (7, 7, [5, 4, 4, 3, 4], "Perfekte Mitte, Leinwand füllt das Blickfeld."),
-            (7, 8, [5, 4, 3, 3, 3], ""),
-            (8, 6, [4, 5, 5, 4, 4], "Viel Beinfreiheit, Jacke passt auf den Nachbarsitz."),
-            (2, 7, [2, 3, 3, 3, 4], "Zu nah, Nacken tut weh."),
-            (11, 13, [3, 3, 5, 5, 5], "Hinten am Gang: ruhig, viel Ablage, Sicht ok."),
-            (5, 2, [3, 4, 2, 2, 2], "Seitlich, Durchgangsverkehr zum Notausgang."),
+            (7, 7, [5, 4, 3, 4, 3, 4], "Perfekte Mitte, Leinwand füllt das Blickfeld."),
+            (7, 8, [5, 4, 3, 3, 3, 3], ""),
+            (8, 6, [4, 5, 5, 5, 4, 4], "Viel Beinfreiheit, Jacke passt auf den Nachbarsitz."),
+            (2, 7, [2, 3, 4, 3, 3, 4], "Zu nah, Nacken tut weh."),
+            (11, 13, [3, 3, 2, 5, 5, 5], "Hinten am Gang: ruhig, viel Ablage, Sicht ok."),
+            (5, 2, [3, 4, 3, 2, 2, 2], "Seitlich, Durchgangsverkehr zum Notausgang."),
         ]
         for (row, column, values, comment) in samples {
             let rating = SeatRating(position: SeatPosition(row: row, column: column))
@@ -46,18 +46,27 @@ enum SampleData {
             rating.date = .now.addingTimeInterval(-Double.random(in: 86_400...8_000_000))
         }
 
-        let hallComments: [(HallTopic, Int, String)] = [
-            (.climate, 2, "Klimaanlage bläst von oben links, im Winter Jacke anlassen."),
-            (.sound, 5, "Dolby Atmos, sehr klar, angenehme Lautstärke."),
-            (.cloakroom, 0, "Keine Garderobe, aber Haken an den Rückenlehnen."),
-            (.drinks, 4, "Bestellung per Knopf am Platz, kommt bis zum Trailerende."),
-        ]
-        for (topic, stars, text) in hallComments {
-            let comment = HallComment(topic: topic, text: text)
-            context.insert(comment)
-            comment.rating = stars
-            comment.hall = hall
+        let hallComment = HallComment(text: "Klimaanlage bläst von oben links, Jacke anlassen. Sound sehr klar. "
+            + "Keine Garderobe, aber Haken an den Rückenlehnen; Getränke per Knopf am Platz.")
+        context.insert(hallComment)
+        hallComment.hall = hall
+        for (topic, stars) in [(HallTopic.climate, 2), (.sound, 5), (.picture, 4), (.cleanliness, 4)] {
+            hallComment.setValue(stars, for: topic)
         }
+        hallComment.setAnswer(.no, for: .cloakroom)
+        hallComment.setAnswer(.yes, for: .drinkService)
+
+        let cinemaRating = CinemaRating()
+        context.insert(cinemaRating)
+        cinemaRating.cinema = cinema
+        cinemaRating.filmSelection = 5
+        cinemaRating.snacks = 3
+        cinemaRating.cleanliness = 4
+        cinemaRating.atmosphere = 5
+        cinemaRating.priceValue = 4
+        cinemaRating.hasBar = YesNo.yes.rawValue
+        cinemaRating.hasCinfinity = YesNo.yes.rawValue
+        cinemaRating.text = "Programmkino mit vielen OmU-Vorstellungen, schöne alte Bar im Foyer."
 
         let night = MovieNight(date: .now.addingTimeInterval(3 * 86_400), movieTitle: "Dune: Teil Drei")
         context.insert(night)
