@@ -28,6 +28,15 @@ struct VisitCaptureView: View {
     @State private var cinema: Cinema?
     @State private var newCinemaName = ""
     @State private var newCinemaCity = ""
+    /// Treffer aus Apple Karten für ein neues Kino (Adresse, Website, Position) und Cinfinity-Abgleich.
+    @State private var newAddress = ""
+    @State private var newWebsite = ""
+    @State private var newLatitude: Double?
+    @State private var newLongitude: Double?
+    @State private var newCinfinity: YesNo = .unknown
+    @State private var cinfinityNote: String?
+    @State private var suggestions: [CinemaSuggestion] = []
+    @State private var appliedName: String?
     @State private var hall: Hall?
     @State private var newHallName = ""
     @State private var rowLabel = ""
@@ -128,10 +137,42 @@ struct VisitCaptureView: View {
                 }
                 if cinema == nil {
                     TextField("Name des Kinos", text: $newCinemaName)
+                        .autocorrectionDisabled()
+                    ForEach(suggestions) { suggestion in
+                        Button { apply(suggestion) } label: {
+                            HStack(spacing: 12) {
+                                Image(systemName: "mappin.and.ellipse")
+                                    .foregroundStyle(Theme.gold)
+                                    .frame(width: 24)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(suggestion.name)
+                                    Text([suggestion.address, suggestion.city].filter { !$0.isEmpty }.joined(separator: " · "))
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                Image(systemName: "arrow.down.doc").foregroundStyle(.secondary)
+                            }
+                        }
+                        .tint(.primary)
+                    }
                     TextField("Ort", text: $newCinemaCity)
+                    TextField("Adresse", text: $newAddress)
+                    TextField("Website", text: $newWebsite)
+                        .keyboardType(.URL)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                    YesNoRow(title: CinemaFeature.cinfinity.title, symbol: CinemaFeature.cinfinity.symbol,
+                             hint: cinfinityNote ?? CinemaFeature.cinfinity.hint, answer: $newCinfinity)
                 }
             } header: {
                 Text("Kino")
+            } footer: {
+                if cinema == nil {
+                    Text(suggestions.isEmpty
+                         ? "Neues Kino wird angelegt. Name eintippen, um Vorschläge aus Apple Karten zu sehen."
+                         : "Vorschlag antippen übernimmt Name, Ort, Adresse, Website und Kartenposition – alles bleibt änderbar.")
+                }
             }
 
             Section {
@@ -164,6 +205,7 @@ struct VisitCaptureView: View {
             if let hall, hall.cinema != newValue { self.hall = nil }
             if self.hall == nil, let newValue { self.hall = matchHall(newHallName, in: newValue) }
         }
+        .task(id: newCinemaName) { await searchSuggestions() }
         .onChange(of: pickerItem) { _, item in
             guard let item else { return }
             Task {
@@ -243,7 +285,50 @@ struct VisitCaptureView: View {
             if let cinema { hall = matchHall(hallName, in: cinema) }
         }
         if let row = info.rowLabel { rowLabel = row }
+        if cinema == nil, !newCinemaName.isEmpty {
+            Task { await lookUpNewCinema() }
+        }
         if !info.seatNumbers.isEmpty { seatsText = info.seatNumbers.map(String.init).joined(separator: ", ") }
+    }
+
+    /// Neues Kino in Apple Karten suchen: Name und Ort vereinheitlichen, Adresse, Website,
+    /// Position und Cinfinity-Teilnahme beim Sichern übernehmen.
+    private func lookUpNewCinema() async {
+        let found = await CinemaLookup.search("\(newCinemaName) \(newCinemaCity)")
+        guard let first = found.first, cinema == nil else { return }
+        apply(first)
+        suggestions = Array(found.dropFirst().prefix(3))
+    }
+
+    /// Vorschläge beim Tippen des Kinonamens; nicht direkt nach Übernahme eines Vorschlags.
+    private func searchSuggestions() async {
+        let query = newCinemaName.trimmingCharacters(in: .whitespaces)
+        guard cinema == nil, query != appliedName, query.count >= 3 else { return }
+        try? await Task.sleep(for: .milliseconds(450))
+        guard !Task.isCancelled else { return }
+        let found = await CinemaLookup.search(query)
+        guard !Task.isCancelled else { return }
+        withAnimation { suggestions = found }
+    }
+
+    private func apply(_ suggestion: CinemaSuggestion) {
+        newCinemaName = suggestion.name
+        appliedName = suggestion.name
+        if !suggestion.city.isEmpty { newCinemaCity = suggestion.city }
+        newAddress = suggestion.address
+        newWebsite = suggestion.website
+        newLatitude = suggestion.latitude
+        newLongitude = suggestion.longitude
+        withAnimation { suggestions = [] }
+        cinfinityNote = "Wird auf cinfinity.de geprüft …"
+        Task {
+            if let answer = await CinemaLookup.cinfinity(name: suggestion.name, city: suggestion.city, address: suggestion.address) {
+                newCinfinity = answer
+                cinfinityNote = answer == .yes ? "Laut cinfinity.de nimmt dieses Kino teil." : "Auf cinfinity.de nicht als teilnehmendes Kino gefunden."
+            } else {
+                cinfinityNote = "cinfinity.de war nicht erreichbar."
+            }
+        }
     }
 
     /// Saal mit gleicher Nummer bzw. gleichem Kennbuchstaben („Saal 3“ ↔ „Kino 3“).
@@ -263,6 +348,11 @@ struct VisitCaptureView: View {
         } else {
             targetCinema = Cinema(name: newCinemaName.trimmingCharacters(in: .whitespaces),
                                   city: newCinemaCity.trimmingCharacters(in: .whitespaces))
+            targetCinema.address = newAddress.trimmingCharacters(in: .whitespaces)
+            targetCinema.website = newWebsite.trimmingCharacters(in: .whitespaces)
+            targetCinema.latitude = newLatitude
+            targetCinema.longitude = newLongitude
+            targetCinema.cinfinity = newCinfinity.rawValue
             context.insert(targetCinema)
         }
 

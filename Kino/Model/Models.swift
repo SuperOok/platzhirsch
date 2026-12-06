@@ -20,6 +20,8 @@ final class Cinema {
     /// Position auf der Karte; wird beim ersten Anzeigen gesucht.
     var latitude: Double?
     var longitude: Double?
+    /// Teilnahme am Cinfinity-Kinoabo (`YesNo`), eine Eigenschaft des Kinos selbst.
+    var cinfinity: Int = 0
 
     @Relationship(deleteRule: .cascade, inverse: \Hall.cinema)
     var halls: [Hall] = []
@@ -50,7 +52,8 @@ final class Cinema {
 
     /// Jüngste Ja/Nein-Angabe zu einer Ausstattung.
     func latestAnswer(for feature: CinemaFeature) -> YesNo {
-        ownRatings.sorted { $0.date > $1.date }
+        if feature == .cinfinity, let own = YesNo(rawValue: cinfinity), own != .unknown { return own }
+        return ownRatings.sorted { $0.date > $1.date }
             .map { $0.answer(for: feature) }
             .first { $0 != .unknown } ?? .unknown
     }

@@ -71,7 +71,8 @@ struct CinemaDetailView: View {
                                        value: rating?[keyPath: $0.keyPath] ?? 0)
                     },
                     features: CinemaFeature.allCases.compactMap { f in
-                        guard let answer = rating?.answer(for: f), answer != .unknown else { return nil }
+                        let answer = cinema.latestAnswer(for: f)
+                        guard answer != .unknown else { return nil }
                         return RatingFeatureItem(id: f.rawValue, title: f.title, symbol: f.symbol, answer: answer)
                     },
                     comment: rating?.text ?? "",
@@ -213,6 +214,7 @@ struct CinemaRatingEditView: View {
                     for f in CinemaFeature.allCases { answers[f] = rating.answer(for: f) }
                     text = rating.text
                 }
+                answers[.cinfinity] = cinema.latestAnswer(for: .cinfinity)
             }
         }
     }
@@ -226,6 +228,7 @@ struct CinemaRatingEditView: View {
         }()
         for c in CinemaCriterion.allCases { target[keyPath: c.keyPath] = values[c] ?? 0 }
         for f in CinemaFeature.allCases { target[keyPath: f.keyPath] = (answers[f] ?? .unknown).rawValue }
+        cinema.cinfinity = (answers[.cinfinity] ?? .unknown).rawValue
         target.text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         target.date = .now
         dismiss()
@@ -244,11 +247,47 @@ struct CinemaEditView: View {
     @State private var website = ""
     @State private var address = ""
     @State private var photoData: Data?
+    @State private var cinfinity: YesNo = .unknown
+    @State private var latitude: Double?
+    @State private var longitude: Double?
+    @State private var suggestions: [CinemaSuggestion] = []
+    @State private var appliedName: String?
+    @State private var cinfinityState: CinfinityState = .idle
+
+    enum CinfinityState: Equatable { case idle, checking, found(YesNo), failed }
 
     var body: some View {
         NavigationStack {
             Form {
-                TextField("Name", text: $name)
+                TextField("Name, z. B. Metro Kino Kiel", text: $name)
+                    .autocorrectionDisabled()
+                if !suggestions.isEmpty {
+                    Section {
+                        ForEach(suggestions) { suggestion in
+                            Button { apply(suggestion) } label: {
+                                HStack(spacing: 12) {
+                                    Image(systemName: "film")
+                                        .foregroundStyle(Theme.gold)
+                                        .frame(width: 24)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(suggestion.name).foregroundStyle(.primary)
+                                        Text([suggestion.address, suggestion.city].filter { !$0.isEmpty }.joined(separator: " · "))
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    Spacer()
+                                    Image(systemName: "arrow.down.doc")
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                            .tint(.primary)
+                        }
+                    } header: {
+                        Text("Gefunden in Apple Karten")
+                    } footer: {
+                        Text("Antippen übernimmt Name, Ort, Adresse, Website und Kartenposition – danach lässt sich alles ändern.")
+                    }
+                }
                 TextField("Ort", text: $city)
                 TextField("Adresse (für die Karte, optional)", text: $address)
                     .textContentType(.fullStreetAddress)
@@ -257,6 +296,18 @@ struct CinemaEditView: View {
                     .textContentType(.URL)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
+                Section {
+                    YesNoRow(title: CinemaFeature.cinfinity.title, symbol: CinemaFeature.cinfinity.symbol,
+                             hint: CinemaFeature.cinfinity.hint, answer: $cinfinity)
+                } footer: {
+                    switch cinfinityState {
+                    case .idle: EmptyView()
+                    case .checking: Text("Teilnehmende Kinos auf cinfinity.de werden geprüft …")
+                    case .found(.yes): Text("Laut cinfinity.de nimmt dieses Kino teil.")
+                    case .found: Text("Auf cinfinity.de nicht als teilnehmendes Kino gefunden.")
+                    case .failed: Text("cinfinity.de war nicht erreichbar.")
+                    }
+                }
                 Section {
                     TextField("z. B. Karamell-Popcorn, halb/halb", text: $snackTip, axis: .vertical)
                         .lineLimit(1...4)
@@ -270,6 +321,7 @@ struct CinemaEditView: View {
                         .lineLimit(3...8)
                 }
             }
+            .task(id: name) { await searchSuggestions() }
             .navigationTitle(cinema == nil ? "Neues Kino" : "Kino bearbeiten")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -289,8 +341,43 @@ struct CinemaEditView: View {
                     snackTip = cinema.snackTip
                     website = cinema.website
                     address = cinema.address
+                    cinfinity = cinema.latestAnswer(for: .cinfinity)
+                    latitude = cinema.latitude
+                    longitude = cinema.longitude
+                    appliedName = cinema.name
                     photoData = cinema.photoData
                 }
+            }
+        }
+    }
+
+    /// Vorschläge erst nach kurzer Tipp-Pause suchen; nicht nach Übernahme eines Vorschlags.
+    private func searchSuggestions() async {
+        let query = name.trimmingCharacters(in: .whitespaces)
+        guard query != appliedName, query.count >= 3 else { suggestions = []; return }
+        try? await Task.sleep(for: .milliseconds(450))
+        guard !Task.isCancelled else { return }
+        let found = await CinemaLookup.search(query)
+        guard !Task.isCancelled else { return }
+        withAnimation { suggestions = found }
+    }
+
+    private func apply(_ suggestion: CinemaSuggestion) {
+        name = suggestion.name
+        appliedName = suggestion.name
+        if !suggestion.city.isEmpty { city = suggestion.city }
+        if !suggestion.address.isEmpty { address = suggestion.address }
+        if !suggestion.website.isEmpty { website = suggestion.website }
+        latitude = suggestion.latitude
+        longitude = suggestion.longitude
+        withAnimation { suggestions = [] }
+        cinfinityState = .checking
+        Task {
+            if let answer = await CinemaLookup.cinfinity(name: suggestion.name, city: suggestion.city, address: suggestion.address) {
+                cinfinity = answer
+                cinfinityState = .found(answer)
+            } else {
+                cinfinityState = .failed
             }
         }
     }
@@ -303,12 +390,17 @@ struct CinemaEditView: View {
         }()
         target.name = name.trimmingCharacters(in: .whitespaces)
         let newAddress = address.trimmingCharacters(in: .whitespacesAndNewlines)
-        // Ort oder Adresse geändert: Kartenposition neu suchen.
-        if newAddress != target.address || city != target.city {
+        if let latitude, let longitude, latitude != target.latitude || longitude != target.longitude {
+            // Position aus der Kartensuche übernehmen.
+            target.latitude = latitude
+            target.longitude = longitude
+        } else if newAddress != target.address || city != target.city {
+            // Ort oder Adresse geändert: Kartenposition neu suchen.
             target.latitude = nil
             target.longitude = nil
         }
         target.address = newAddress
+        target.cinfinity = cinfinity.rawValue
         target.city = city
         target.notes = notes
         target.snackTip = snackTip.trimmingCharacters(in: .whitespacesAndNewlines)
