@@ -5,7 +5,7 @@ import SwiftData
 func hallSubtitle(_ hall: Hall, short: Bool = false) -> String {
     var parts = ["\(hall.layout.seatCount) Plätze"]
     if short { return parts[0] }
-    let rated = Set(hall.ratings.map(\.position)).count
+    let rated = hall.ratingsByPosition.count
     if rated > 0 { parts.append("\(rated) bewertet") }
     let marked = hall.bookmarks.count
     if marked > 0 { parts.append("\(marked) vorgemerkt") }
@@ -81,9 +81,18 @@ struct CinemaDetailView: View {
                     rateTitle: "Kino bewerten"
                 ) { showingRating = true }
                 .cardRow()
+                if let buddy = cinema.buddyRating {
+                    BuddyRatingRow(
+                        overall: buddy.overall,
+                        items: CinemaCriterion.allCases.map { .init(id: $0.rawValue, symbol: $0.symbol, title: $0.title, value: buddy[keyPath: $0.keyPath]) },
+                        comment: buddy.text
+                    )
+                }
             } header: {
                 Text("Das Kino")
             }
+
+            CinemaVisitsSection(cinema: cinema)
 
             if !cinema.snackTip.isEmpty {
                 Section("Snack-Empfehlung") {
@@ -233,6 +242,7 @@ struct CinemaEditView: View {
     @State private var notes = ""
     @State private var snackTip = ""
     @State private var website = ""
+    @State private var address = ""
     @State private var photoData: Data?
 
     var body: some View {
@@ -240,6 +250,8 @@ struct CinemaEditView: View {
             Form {
                 TextField("Name", text: $name)
                 TextField("Ort", text: $city)
+                TextField("Adresse (für die Karte, optional)", text: $address)
+                    .textContentType(.fullStreetAddress)
                 TextField("Website, z. B. schauburg.de", text: $website)
                     .keyboardType(.URL)
                     .textContentType(.URL)
@@ -276,6 +288,7 @@ struct CinemaEditView: View {
                     notes = cinema.notes
                     snackTip = cinema.snackTip
                     website = cinema.website
+                    address = cinema.address
                     photoData = cinema.photoData
                 }
             }
@@ -289,10 +302,18 @@ struct CinemaEditView: View {
             return c
         }()
         target.name = name.trimmingCharacters(in: .whitespaces)
+        let newAddress = address.trimmingCharacters(in: .whitespacesAndNewlines)
+        // Ort oder Adresse geändert: Kartenposition neu suchen.
+        if newAddress != target.address || city != target.city {
+            target.latitude = nil
+            target.longitude = nil
+        }
+        target.address = newAddress
         target.city = city
         target.notes = notes
         target.snackTip = snackTip.trimmingCharacters(in: .whitespacesAndNewlines)
         target.website = website.trimmingCharacters(in: .whitespacesAndNewlines)
+
         if target.photoData != photoData { target.photoData = photoData }
         dismiss()
     }

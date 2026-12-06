@@ -271,6 +271,13 @@ extension HallLayout {
             guard parts.count == 2 else { return nil }
             return SeatPosition(row: rows - 1 - parts[0], column: parts[1]).key
         })
+        copy.special = Set(special.compactMap { tag in
+            let pieces = tag.split(separator: "@")
+            guard pieces.count == 2 else { return nil }
+            let parts = pieces[1].split(separator: ":").compactMap { Int($0) }
+            guard parts.count == 2 else { return nil }
+            return "\(pieces[0])@" + SeatPosition(row: rows - 1 - parts[0], column: parts[1]).key
+        })
         return copy
     }
 }

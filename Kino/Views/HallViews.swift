@@ -11,22 +11,37 @@ struct HallDetailView: View {
     @State private var criterion: Criterion?
     @State private var selectedSeat: SeatPosition?
     @State private var showingEdit = false
+    @AppStorage("perspective") private var storedPerspective: Perspective = .me
+
+    private var hasBuddy: Bool { hall.ratings.contains(where: \.byBuddy) || hall.comments.contains(where: \.byBuddy) }
+    private var perspective: Perspective { hasBuddy ? storedPerspective : .me }
 
     var body: some View {
         let layout = hall.layout
-        let ranked = hall.rankedSeats(by: criterion)
-        let favorite = hall.favoriteSeat
+        let ranked = hall.rankedSeats(by: criterion, perspective: perspective)
+        let favorite = perspective == .me ? hall.favoriteSeat : hall.rankedSeats(by: nil, perspective: perspective).first?.position
 
         List {
             Section {
                 VStack(spacing: 12) {
-                    SeatMapView(layout: layout, ratings: hall.ratingsByPosition, bookmarks: Set(hall.bookmarks),
+                    SeatMapView(layout: layout, ratings: hall.ratingsByPosition(perspective), bookmarks: Set(hall.bookmarks),
                                 favorite: favorite, criterion: criterion) {
                         selectedSeat = $0
                     }
                     .frame(maxWidth: .infinity)
-                    ScoreLegend()
+                    ScoreLegend(kinds: layout.usedKinds)
                         .frame(maxWidth: .infinity)
+                    if hasBuddy {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("BEWERTUNGEN VON")
+                                .font(.caption2.weight(.semibold))
+                                .tracking(1.5)
+                                .foregroundStyle(.white.opacity(0.55))
+                            PerspectiveChips(perspective: $storedPerspective)
+                        }
+                        .padding(.horizontal, 12)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
                     VStack(alignment: .leading, spacing: 6) {
                         Text("EINFÄRBEN NACH")
                             .font(.caption2.weight(.semibold))
@@ -119,6 +134,15 @@ struct HallDetailView: View {
             }
 
             Section {
+                GroupRecommendationCard(hall: hall, perspective: perspective)
+                    .cardRow()
+            } header: {
+                Text("Plätze für die Gruppe")
+            } footer: {
+                Text("Nebeneinander in einer Reihe, ohne Gang dazwischen. Unbewertete Plätze werden aus Nachbarplätzen und Lage geschätzt.")
+            }
+
+            Section {
                 let comment = hall.comment
                 RatingCard(
                     hasRating: comment != nil,
@@ -138,6 +162,13 @@ struct HallDetailView: View {
                     rateTitle: "Saal bewerten"
                 ) { showingHallRating = true }
                 .cardRow()
+                if let buddy = hall.buddyComment {
+                    BuddyRatingRow(
+                        overall: buddy.overall,
+                        items: HallTopic.allCases.map { .init(id: $0.rawValue, symbol: $0.symbol, title: $0.title, value: buddy.value(for: $0)) },
+                        comment: buddy.text
+                    )
+                }
             } header: {
                 Text("Über den Saal")
             }
@@ -216,6 +247,9 @@ struct HallEditView: View {
     @State private var screenshotItem: PhotosPickerItem?
     @State private var importState: ImportState = .idle
     @State private var viewingPlan: PhotoItem?
+    /// Was ein Tipp im Saalplan bewirkt: Sitz/Lücke umschalten oder eine Platzart markieren.
+    @State private var paint: SeatKind?
+    @State private var showingWebImport = false
 
     enum ImportState: Equatable {
         case idle, analyzing
@@ -241,7 +275,19 @@ struct HallEditView: View {
                 }
 
                 Section {
-                    SeatMapView(layout: layout, isEditing: true) { layout.toggle($0) }
+                    Picker("Antippen markiert", selection: $paint) {
+                        Text("Sitz/Lücke").tag(SeatKind?.none)
+                        ForEach(SeatKind.allCases) { kind in
+                            Label(kind.title, systemImage: kind.symbol).tag(Optional(kind))
+                        }
+                    }
+                    SeatMapView(layout: layout, isEditing: true) { p in
+                        if let paint {
+                            if layout.isSeat(p) { layout.toggle(paint, at: p) }
+                        } else {
+                            layout.toggle(p)
+                        }
+                    }
                         .frame(maxWidth: .infinity)
                         .listRowInsets(EdgeInsets(top: 8, leading: 4, bottom: 8, trailing: 4))
                     LabeledContent("Sitzplätze", value: "\(layout.seatCount)")
@@ -251,7 +297,9 @@ struct HallEditView: View {
                 } header: {
                     Text("Saalplan")
                 } footer: {
-                    Text("Zellen antippen, um Gänge, Treppen oder fehlende Plätze auszublenden. Platznummern zählen nur echte Sitze.")
+                    Text(paint == nil
+                         ? "Zellen antippen, um Gänge, Treppen oder fehlende Plätze auszublenden. Platznummern zählen nur echte Sitze."
+                         : "Sitze antippen, um sie als \(paint!.title) zu markieren oder die Markierung zu entfernen.")
                 }
 
                 SeatPhotoSection(photoData: $photoData,
@@ -287,6 +335,11 @@ struct HallEditView: View {
                 Task { await importScreenshot(item) }
             }
             .fullScreenCover(item: $viewingPlan) { PhotoViewer(item: $0) }
+            .sheet(isPresented: $showingWebImport) {
+                WebPlanImportView(startURL: cinema.websiteURL) { image in
+                    Task { await importPlan(image) }
+                }
+            }
         }
     }
 
@@ -298,6 +351,9 @@ struct HallEditView: View {
                       systemImage: "photo.badge.magnifyingglass")
             }
             .disabled(importState == .analyzing)
+
+            Button("Saalplan von der Kino-Website", systemImage: "globe") { showingWebImport = true }
+                .disabled(importState == .analyzing)
 
             switch importState {
             case .idle:
@@ -349,6 +405,11 @@ struct HallEditView: View {
             importState = .failed("Bild konnte nicht geladen werden.")
             return
         }
+        await importPlan(image)
+    }
+
+    private func importPlan(_ image: UIImage) async {
+        importState = .analyzing
         let result = await Task.detached(priority: .userInitiated) { () -> Result<DetectedSeatPlan, SeatPlanDetector.Failure>? in
             guard let cg = image.normalizedCGImage() else { return nil }
             return SeatPlanDetector.detect(cg)

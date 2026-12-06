@@ -7,7 +7,7 @@ struct KinoApp: App {
         WindowGroup {
             ContentView()
         }
-        .modelContainer(for: [Cinema.self, Hall.self, SeatRating.self, HallComment.self, CinemaRating.self, HallPhoto.self])
+        .modelContainer(for: [Cinema.self, Hall.self, SeatRating.self, HallComment.self, CinemaRating.self, HallPhoto.self, Visit.self])
     }
 }
 
@@ -21,6 +21,7 @@ struct ContentView: View {
             .task { RatingConsolidation.run(context) }
         #if DEBUG
         .task { SampleData.seedIfRequested(context) }
+        .task { SampleData.importBuddyPackageIfRequested(context) }
         #endif
     }
 }

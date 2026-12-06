@@ -8,10 +8,14 @@ enum RatingConsolidation {
     static func run(_ context: ModelContext) {
         guard let cinemas = try? context.fetch(FetchDescriptor<Cinema>()) else { return }
         for cinema in cinemas {
-            mergeCinemaRatings(cinema.ratings, in: context)
+            for (_, group) in Dictionary(grouping: cinema.ratings, by: \.byBuddy) {
+                mergeCinemaRatings(group, in: context)
+            }
             for hall in cinema.halls {
-                mergeHallComments(hall.comments, in: context)
-                for (_, group) in Dictionary(grouping: hall.ratings, by: \.position) {
+                for (_, group) in Dictionary(grouping: hall.comments, by: \.byBuddy) {
+                    mergeHallComments(group, in: context)
+                }
+                for (_, group) in Dictionary(grouping: hall.ratings, by: { "\($0.position.key)|\($0.byBuddy)" }) {
                     mergeSeatRatings(group, in: context)
                 }
             }

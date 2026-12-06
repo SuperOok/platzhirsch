@@ -9,7 +9,11 @@ struct SeatMapView: View {
     var favorite: SeatPosition? = nil
     var criterion: Criterion? = nil
     var selected: SeatPosition? = nil
+    /// Weitere hervorgehobene Plätze, z. B. eine Gruppenempfehlung.
+    var highlighted: Set<SeatPosition> = []
     var isEditing: Bool = false
+    /// Feste Sitzbreite ohne Scrollen – für gerenderte Bilder (Platzkarte).
+    var fixedCellWidth: CGFloat? = nil
     var onTap: (SeatPosition) -> Void
 
     @State private var availableWidth: CGFloat = 0
@@ -20,6 +24,7 @@ struct SeatMapView: View {
     /// Sitzgröße passt sich der Breite an (max. 26 pt); erst unter der Mindestgröße wird horizontal gescrollt.
     /// Beim Bearbeiten bleiben die Zellen fingergroß (24 pt), notfalls mit Scrollen.
     private var cellWidth: CGFloat {
+        if let fixedCellWidth { return fixedCellWidth }
         let minimum: CGFloat = isEditing ? 24 : 14
         guard availableWidth > 0, layout.columns > 0 else { return 26 }
         let fixed = 2 * labelWidth + 8 + spacing * CGFloat(layout.columns + 1)
@@ -29,6 +34,14 @@ struct SeatMapView: View {
     private var cellHeight: CGFloat { cellWidth * 0.92 }
 
     var body: some View {
+        if fixedCellWidth != nil {
+            map
+        } else {
+            scrollingMap
+        }
+    }
+
+    private var scrollingMap: some View {
         ScrollView(.horizontal) {
             map.frame(minWidth: availableWidth)
         }
@@ -103,9 +116,16 @@ struct SeatMapView: View {
                         .strokeBorder(.secondary.opacity(0.4), style: StrokeStyle(lineWidth: 1, dash: [3]))
                 }
             }
+            .overlay {
+                if isSeat, let kind = layout.kinds(at: p).first {
+                    Image(systemName: kind.symbol)
+                        .font(.system(size: cellWidth * 0.45, weight: .bold))
+                        .foregroundStyle(.white)
+                }
+            }
             .frame(width: cellWidth, height: cellHeight)
             .accessibilityElement()
-            .accessibilityLabel(isSeat ? layout.label(p) : "Lücke")
+            .accessibilityLabel(isSeat ? ([layout.label(p)] + layout.kinds(at: p).map(\.title)).joined(separator: ", ") : "Lücke")
             .accessibilityAddTraits(.isButton)
             .accessibilityAction { onTap(p) }
     }
@@ -122,7 +142,8 @@ struct SeatMapView: View {
         let isSeat = layout.isSeat(p)
         if isSeat {
             let score = ratings[p]?.average(for: criterion)
-            let isSelected = p == selected
+            let isSelected = p == selected || highlighted.contains(p)
+            let kind = layout.kinds(at: p).first
             let isBookmarked = bookmarks.contains(p)
             let isFavorite = p == favorite
             Button { onTap(p) } label: {
@@ -143,6 +164,13 @@ struct SeatMapView: View {
                                 .shadow(color: .black.opacity(0.4), radius: 1)
                                 .offset(y: -cellHeight * 0.08)
                         }
+                        if let kind, !isBookmarked {
+                            Image(systemName: kind.symbol)
+                                .font(.system(size: cellWidth * 0.36, weight: .bold))
+                                .foregroundStyle(.white.opacity(0.9))
+                                .shadow(color: .black.opacity(0.5), radius: 1)
+                                .offset(y: -cellHeight * 0.08)
+                        }
                         if isSelected {
                             SeatShape()
                                 .stroke(Theme.gold, lineWidth: 2.5)
@@ -155,7 +183,8 @@ struct SeatMapView: View {
             .buttonStyle(.plain)
             .accessibilityLabel(layout.label(p))
             .accessibilityValue((score.map { "Bewertung \($0.scoreText) von 5" } ?? "nicht bewertet")
-                                + (isBookmarked ? ", vorgemerkt" : "") + (isFavorite ? ", Lieblingsplatz" : ""))
+                                + (isBookmarked ? ", vorgemerkt" : "") + (isFavorite ? ", Lieblingsplatz" : "")
+                                + layout.kinds(at: p).map { ", \($0.title)" }.joined())
         } else {
             Color.clear.frame(width: cellWidth, height: cellHeight)
         }
@@ -176,6 +205,9 @@ nonisolated struct SeatShape: Shape {
 }
 
 struct ScoreLegend: View {
+    /// Besondere Platzarten, die im Saal vorkommen.
+    var kinds: [SeatKind] = []
+
     var body: some View {
         VStack(spacing: 6) {
         HStack(spacing: 10) {
@@ -206,6 +238,16 @@ struct ScoreLegend: View {
             HStack(spacing: 3) {
                 AntlerShape().fill(Theme.gold).frame(width: 18, height: 10)
                 Text("Lieblingsplatz").font(.caption2)
+            }
+        }
+        if !kinds.isEmpty {
+            HStack(spacing: 12) {
+                ForEach(kinds) { kind in
+                    HStack(spacing: 3) {
+                        Image(systemName: kind.symbol).font(.system(size: 10, weight: .bold))
+                        Text(kind.title).font(.caption2)
+                    }
+                }
             }
         }
         }

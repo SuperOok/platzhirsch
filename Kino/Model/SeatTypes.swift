@@ -35,6 +35,8 @@ nonisolated struct HallLayout: Equatable {
     var columns: Int
     var rowLetters: Bool
     var hidden: Set<String>
+    /// Besondere Plätze als „Art@Reihe:Spalte“, siehe `SeatKind`.
+    var special: Set<String> = []
 
     static let standard = HallLayout(rows: 10, columns: 14, rowLetters: false, hidden: [])
 
@@ -75,6 +77,32 @@ nonisolated struct HallLayout: Equatable {
         if hidden.contains(p.key) { hidden.remove(p.key) } else { hidden.insert(p.key) }
     }
 
+    func kinds(at p: SeatPosition) -> [SeatKind] {
+        SeatKind.allCases.filter { special.contains($0.tag(p)) }
+    }
+
+    mutating func toggle(_ kind: SeatKind, at p: SeatPosition) {
+        let tag = kind.tag(p)
+        if special.contains(tag) { special.remove(tag) } else { special.insert(tag) }
+    }
+
+    /// Alle Arten besonderer Plätze, die im Saal vorkommen.
+    var usedKinds: [SeatKind] {
+        SeatKind.allCases.filter { kind in special.contains { $0.hasPrefix(kind.rawValue + "@") } }
+    }
+
+    /// Rasterposition zu Reihenbezeichnung und Platznummer, wie sie auf einem Ticket stehen.
+    func position(rowLabel: String, seatNumber: Int) -> SeatPosition? {
+        let wanted = rowLabel.trimmingCharacters(in: .whitespaces).uppercased()
+        guard let row = (0..<rows).first(where: { self.rowLabel($0).uppercased() == wanted }) else { return nil }
+        var count = 0
+        for column in 0..<columns where isSeat(SeatPosition(row: row, column: column)) {
+            count += 1
+            if count == seatNumber { return SeatPosition(row: row, column: column) }
+        }
+        return nil
+    }
+
     private static func letters(_ index: Int) -> String {
         var n = index
         var result = ""
@@ -83,6 +111,46 @@ nonisolated struct HallLayout: Equatable {
             n = n / 26 - 1
         } while n >= 0
         return result
+    }
+}
+
+/// Besondere Platzarten, die im Saalplan markiert werden können.
+nonisolated enum SeatKind: String, CaseIterable, Identifiable {
+    case loveSeat, footrest, recliner
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .loveSeat: "Love Seat"
+        case .footrest: "Fußablage"
+        case .recliner: "Liegesessel"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .loveSeat: "heart.fill"
+        case .footrest: "shoeprints.fill"
+        case .recliner: "chair.lounge.fill"
+        }
+    }
+
+    func tag(_ p: SeatPosition) -> String { "\(rawValue)@\(p.key)" }
+}
+
+/// Wessen Bewertungen gezeigt werden.
+nonisolated enum Perspective: String, CaseIterable, Identifiable {
+    case me, buddy, both
+
+    var id: String { rawValue }
+
+    func includes(byBuddy: Bool) -> Bool {
+        switch self {
+        case .me: !byBuddy
+        case .buddy: byBuddy
+        case .both: true
+        }
     }
 }
 

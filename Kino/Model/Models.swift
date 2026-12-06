@@ -15,12 +15,20 @@ final class Cinema {
     var website: String = ""
     /// Eigenes Foto des Kinos (Fassade, Foyer …) – unabhängig von Platzfotos.
     @Attribute(.externalStorage) var photoData: Data?
+    /// Anschrift (optional) – hilft beim Finden auf der Karte.
+    var address: String = ""
+    /// Position auf der Karte; wird beim ersten Anzeigen gesucht.
+    var latitude: Double?
+    var longitude: Double?
 
     @Relationship(deleteRule: .cascade, inverse: \Hall.cinema)
     var halls: [Hall] = []
 
     @Relationship(deleteRule: .cascade, inverse: \CinemaRating.cinema)
     var ratings: [CinemaRating] = []
+
+    @Relationship(deleteRule: .cascade, inverse: \Visit.cinema)
+    var visits: [Visit] = []
 
     init(name: String, city: String = "", notes: String = "") {
         self.name = name
@@ -32,14 +40,17 @@ final class Cinema {
         halls.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 
+    /// Eigene Bewertungen (ohne die des Buddys).
+    var ownRatings: [CinemaRating] { ratings.filter { !$0.byBuddy } }
+
     func average(for criterion: CinemaCriterion) -> Double? {
-        let values = ratings.map { $0[keyPath: criterion.keyPath] }.filter { $0 > 0 }
+        let values = ownRatings.map { $0[keyPath: criterion.keyPath] }.filter { $0 > 0 }
         return values.isEmpty ? nil : Double(values.reduce(0, +)) / Double(values.count)
     }
 
     /// Jüngste Ja/Nein-Angabe zu einer Ausstattung.
     func latestAnswer(for feature: CinemaFeature) -> YesNo {
-        ratings.sorted { $0.date > $1.date }
+        ownRatings.sorted { $0.date > $1.date }
             .map { $0.answer(for: feature) }
             .first { $0 != .unknown } ?? .unknown
     }
@@ -54,11 +65,17 @@ final class Cinema {
     }
 
     /// Die eine Kino-Bewertung (bei Altdaten die jüngste).
-    var rating: CinemaRating? { ratings.max { $0.date < $1.date } }
+    var rating: CinemaRating? { ownRatings.max { $0.date < $1.date } }
 
-    /// Mittelwert über alle Kino-Bewertungen (Gesamtnoten).
+    /// Bewertung des Kinos durch den Buddy.
+    var buddyRating: CinemaRating? { ratings.filter(\.byBuddy).max { $0.date < $1.date } }
+
+    /// Kinobesuche, neueste zuerst.
+    var sortedVisits: [Visit] { visits.sorted { $0.date > $1.date } }
+
+    /// Mittelwert über alle eigenen Kino-Bewertungen (Gesamtnoten).
     var overall: Double? {
-        let values = ratings.compactMap(\.overall)
+        let values = ownRatings.compactMap(\.overall)
         return values.isEmpty ? nil : values.reduce(0, +) / Double(values.count)
     }
 }
@@ -80,6 +97,8 @@ final class CinemaRating {
     // Ja/Nein, siehe `YesNo` (0 = offen, 1 = nein, 2 = ja)
     var hasBar: Int = 0
     var hasCinfinity: Int = 0
+    /// Stammt aus dem Kino-Paket des Buddys.
+    var byBuddy: Bool = false
     var cinema: Cinema?
 
     init() {}
@@ -117,7 +136,12 @@ final class Hall {
     @Attribute(.externalStorage) var photoData: Data?
     /// Vorgemerkte Plätze („beim nächsten Mal ausprobieren“), als `SeatPosition.key`.
     var bookmarkedCells: [String] = []
+    /// Besondere Plätze (Love Seat, Fußablage …) als „Art@Reihe:Spalte“.
+    var specialCells: [String] = []
     var cinema: Cinema?
+
+    @Relationship(deleteRule: .nullify, inverse: \Visit.hall)
+    var visits: [Visit] = []
 
     @Relationship(deleteRule: .cascade, inverse: \SeatRating.hall)
     var ratings: [SeatRating] = []
@@ -137,24 +161,29 @@ final class Hall {
     var layout: HallLayout {
         get {
             HallLayout(rows: rowCount, columns: columnCount,
-                       rowLetters: rowLabelsAsLetters, hidden: Set(hiddenCells))
+                       rowLetters: rowLabelsAsLetters, hidden: Set(hiddenCells), special: Set(specialCells))
         }
         set {
             rowCount = newValue.rows
             columnCount = newValue.columns
             rowLabelsAsLetters = newValue.rowLetters
             hiddenCells = newValue.hidden.sorted()
+            specialCells = newValue.special.sorted()
         }
     }
 
-    var ratingsByPosition: [SeatPosition: [SeatRating]] {
-        Dictionary(grouping: ratings, by: \.position)
+    /// Eigene Platzbewertungen je Platz.
+    var ratingsByPosition: [SeatPosition: [SeatRating]] { ratingsByPosition(.me) }
+
+    /// Platzbewertungen je Platz aus Sicht von mir, dem Buddy oder beiden.
+    func ratingsByPosition(_ perspective: Perspective) -> [SeatPosition: [SeatRating]] {
+        Dictionary(grouping: ratings.filter { perspective.includes(byBuddy: $0.byBuddy) }, by: \.position)
     }
 
     /// Bewertete Plätze, beste zuerst.
-    func rankedSeats(by criterion: Criterion?) -> [SeatScore] {
+    func rankedSeats(by criterion: Criterion?, perspective: Perspective = .me) -> [SeatScore] {
         let layout = self.layout
-        return ratingsByPosition.compactMap { position, ratings in
+        return ratingsByPosition(perspective).compactMap { position, ratings in
             guard layout.contains(position), let avg = ratings.average(for: criterion) else { return nil }
             return SeatScore(position: position, average: avg, count: ratings.count,
                              latest: ratings.map(\.date).max() ?? .distantPast)
@@ -197,6 +226,8 @@ final class SeatRating {
     var comment: String = ""
     /// Foto vom Platz aus (idealerweise mit Blick auf die Leinwand), als JPEG.
     @Attribute(.externalStorage) var photoData: Data?
+    /// Stammt aus dem Kino-Paket des Buddys.
+    var byBuddy: Bool = false
     var hall: Hall?
 
     init(position: SeatPosition) {
@@ -240,6 +271,8 @@ nonisolated extension Array where Element == SeatRating {
 final class HallComment {
     var text: String = ""
     var date: Date = Date.now
+    /// Stammt aus dem Kino-Paket des Buddys.
+    var byBuddy: Bool = false
     var hall: Hall?
 
     // 0 = nicht bewertet, sonst 1...5
@@ -293,12 +326,25 @@ final class HallComment {
 
 extension Hall {
     /// Die eine Saal-Bewertung (bei Altdaten die jüngste).
-    var comment: HallComment? { comments.max { $0.date < $1.date } }
+    var comment: HallComment? { ownComments.max { $0.date < $1.date } }
 
-    /// Die eine Bewertung eines Platzes (bei Altdaten die jüngste).
+    /// Saal-Bewertung des Buddys.
+    var buddyComment: HallComment? { comments.filter(\.byBuddy).max { $0.date < $1.date } }
+
+    var ownComments: [HallComment] { comments.filter { !$0.byBuddy } }
+
+    /// Die eine eigene Bewertung eines Platzes (bei Altdaten die jüngste).
     func rating(at position: SeatPosition) -> SeatRating? {
-        ratings.filter { $0.position == position }.max { $0.date < $1.date }
+        ratings.filter { $0.position == position && !$0.byBuddy }.max { $0.date < $1.date }
     }
+
+    /// Bewertung des Platzes durch den Buddy.
+    func buddyRating(at position: SeatPosition) -> SeatRating? {
+        ratings.filter { $0.position == position && $0.byBuddy }.max { $0.date < $1.date }
+    }
+
+    /// Besuche in diesem Saal, neueste zuerst.
+    var sortedVisits: [Visit] { visits.sorted { $0.date > $1.date } }
 
     /// Vorgemerkte Plätze, die im aktuellen Raster als Sitz existieren – vorne zuerst.
     var bookmarks: [SeatPosition] {
@@ -319,14 +365,43 @@ extension Hall {
 
     /// Durchschnitt aller Saal-Bewertungen für ein Thema.
     func average(for topic: HallTopic) -> Double? {
-        let values = comments.map { $0.value(for: topic) }.filter { $0 > 0 }
+        let values = ownComments.map { $0.value(for: topic) }.filter { $0 > 0 }
         return values.isEmpty ? nil : Double(values.reduce(0, +)) / Double(values.count)
     }
 
     /// Jüngste Ja/Nein-Angabe zu einer Ausstattung.
     func latestAnswer(for feature: HallFeature) -> YesNo {
-        comments.sorted { $0.date > $1.date }
+        ownComments.sorted { $0.date > $1.date }
             .map { $0.answer(for: feature) }
             .first { $0 != .unknown } ?? .unknown
+    }
+}
+
+// MARK: - Kinobesuch
+
+/// Ein dokumentierter Kinobesuch – meist aus dem Foto des Tickets erfasst.
+@Model
+final class Visit {
+    var date: Date = Date.now
+    var movieTitle: String = ""
+    /// Bewertung des Films, 1,0 bis 5,0 (0 = nicht bewertet).
+    var movieRating: Double = 0
+    var notes: String = ""
+    /// Plätze des Besuchs als `SeatPosition.key`.
+    var seatKeys: [String] = []
+    /// Foto des Tickets.
+    @Attribute(.externalStorage) var ticketPhoto: Data?
+    /// Stammt aus dem Kino-Paket des Buddys.
+    var byBuddy: Bool = false
+    var cinema: Cinema?
+    var hall: Hall?
+
+    init(date: Date = .now, movieTitle: String = "") {
+        self.date = date
+        self.movieTitle = movieTitle
+    }
+
+    var seats: [SeatPosition] {
+        seatKeys.compactMap(SeatPosition.init(key:)).sorted { ($0.row, $0.column) < ($1.row, $1.column) }
     }
 }

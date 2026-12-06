@@ -125,7 +125,12 @@ struct CinemaListView: View {
     @AppStorage("appearance") private var appearance: Appearance = .dark
     @AppStorage("cinemaSort") private var sort: CinemaSort = .rating
     @State private var showingAdd = false
+    @State private var capturingVisit = false
+    @State private var showingBuddy = false
     @State private var deleting: Cinema?
+    @Query private var visits: [Visit]
+
+    private var visitCount: Int { visits.filter { !$0.byBuddy }.count }
 
     var body: some View {
         NavigationStack {
@@ -134,6 +139,10 @@ struct CinemaListView: View {
                     if !cinemas.isEmpty {
                         collectionCard(.favorites)
                         collectionCard(.bookmarks)
+                        NavigationLink(value: VisitsRoute()) {
+                            VisitsTicket(count: visitCount)
+                        }
+                        .buttonStyle(.plain)
                         HStack {
                             Text("Kinos")
                                 .font(.system(.title3, design: .serif).bold())
@@ -200,6 +209,9 @@ struct CinemaListView: View {
             .navigationDestination(for: Cinema.self) { CinemaDetailView(cinema: $0) }
             .navigationDestination(for: Hall.self) { HallDetailView(hall: $0) }
             .navigationDestination(for: SeatCollection.self) { SeatCollectionView(collection: $0) }
+            .navigationDestination(for: VisitsRoute.self) { _ in VisitsView() }
+            .navigationDestination(for: MapRoute.self) { _ in CinemaMapView() }
+            .navigationDestination(for: Visit.self) { VisitDetailView(visit: $0) }
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Menu("Darstellung", systemImage: "circle.lefthalf.filled") {
@@ -208,6 +220,23 @@ struct CinemaListView: View {
                         }
                     }
                 }
+                ToolbarSpacer(.fixed, placement: .topBarLeading)
+                ToolbarItem(placement: .topBarLeading) {
+                    NavigationLink(value: MapRoute()) {
+                        Label("Kinokarte", systemImage: "map")
+                    }
+                }
+                ToolbarSpacer(.fixed, placement: .topBarLeading)
+                ToolbarItem(placement: .topBarLeading) {
+                    Button { showingBuddy = true } label: {
+                        BuddyIcon(size: 26)
+                    }
+                    .accessibilityLabel("Kino-Buddy")
+                }
+                ToolbarItem(placement: .primaryAction) {
+                    Button("Kinobesuch bewerten", systemImage: "ticket") { capturingVisit = true }
+                }
+                ToolbarSpacer(.fixed, placement: .primaryAction)
                 ToolbarItem(placement: .primaryAction) {
                     Button { showingAdd = true } label: {
                         ReelPlusIcon()
@@ -216,6 +245,8 @@ struct CinemaListView: View {
                 }
             }
             .sheet(isPresented: $showingAdd) { CinemaEditView(cinema: nil) }
+            .sheet(isPresented: $capturingVisit) { VisitCaptureView() }
+            .sheet(isPresented: $showingBuddy) { BuddyView() }
             .confirmationDialog("„\(deleting?.name ?? "")“ löschen?",
                                 isPresented: Binding { deleting != nil } set: { if !$0 { deleting = nil } },
                                 titleVisibility: .visible, presenting: deleting) { cinema in
@@ -232,6 +263,56 @@ struct CinemaListView: View {
             SeatCollectionTicket(collection: collection, count: count)
         }
         .buttonStyle(.plain)
+    }
+}
+
+struct VisitsRoute: Hashable {}
+
+/// Karte „Kinobesuche“ auf der Startseite: Filmstreifen-Motiv, Anzahl im Abschnitt.
+struct VisitsTicket: View {
+    let count: Int
+    private let stub: CGFloat = 92
+
+    var body: some View {
+        HStack(spacing: 0) {
+            HStack(spacing: 14) {
+                ZStack {
+                    Image(systemName: "ticket.fill")
+                        .font(.system(size: 34))
+                        .foregroundStyle(Theme.gold)
+                        .rotationEffect(.degrees(-12))
+                        .offset(x: -8, y: 4)
+                    Image(systemName: "film.fill")
+                        .font(.system(size: 26))
+                        .foregroundStyle(.white.opacity(0.85))
+                        .offset(x: 14, y: -8)
+                }
+                .frame(width: 86)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Kinobesuche")
+                        .font(.system(.headline, design: .serif).bold())
+                        .foregroundStyle(.white)
+                    Text(count == 0 ? "Ticket fotografieren, Film und Platz festhalten" : "Gesehene Filme und Statistik")
+                        .font(.caption)
+                        .foregroundStyle(.white.opacity(0.7))
+                        .lineLimit(2)
+                }
+            }
+            .padding(.leading, 16)
+            .padding(.trailing, 12)
+            .padding(.vertical, 14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            TicketStub(value: count > 0 ? "\(count)" : nil,
+                       caption: count == 1 ? "FILM" : "FILME",
+                       placeholderSymbol: "film")
+                .frame(width: stub)
+        }
+        .frame(minHeight: 92)
+        .ticket(stub: stub) {
+            LinearGradient(colors: [Color(red: 0.12, green: 0.3, blue: 0.26), Color(red: 0.03, green: 0.09, blue: 0.08)],
+                           startPoint: .topLeading, endPoint: .bottomTrailing)
+        }
     }
 }
 

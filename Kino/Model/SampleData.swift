@@ -5,6 +5,16 @@ import UIKit
 #if DEBUG
 /// Beispieldaten zum Ausprobieren. Start mit Launch-Argument `-seedSampleData`.
 enum SampleData {
+    /// Testhilfe: Start mit `-importBuddyPackage <Pfad>` liest ein Kino-Paket ein.
+    static func importBuddyPackageIfRequested(_ context: ModelContext) {
+        let args = ProcessInfo.processInfo.arguments
+        guard let i = args.firstIndex(of: "-importBuddyPackage"), i + 1 < args.count,
+              let package = try? BuddyExchange.readFile(URL(fileURLWithPath: args[i + 1])) else { return }
+        if let summary = try? BuddyExchange.importPackage(package, into: context), !summary.sender.isEmpty {
+            UserDefaults.standard.set(summary.sender, forKey: "buddyName")
+        }
+    }
+
     static func seedIfRequested(_ context: ModelContext) {
         guard ProcessInfo.processInfo.arguments.contains("-seedSampleData") else { return }
         let existing = (try? context.fetchCount(FetchDescriptor<Cinema>())) ?? 0

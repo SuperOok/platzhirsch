@@ -53,6 +53,15 @@ struct SeatDetailView: View {
                     }
                 }
 
+                if !hall.layout.kinds(at: position).isEmpty {
+                    Section {
+                        ForEach(hall.layout.kinds(at: position)) { kind in
+                            Label(kind.title, systemImage: kind.symbol)
+                                .foregroundStyle(Theme.gold)
+                        }
+                    }
+                }
+
                 if hall.favoriteSeat == position {
                     Section {
                         HStack(spacing: 12) {
@@ -72,7 +81,7 @@ struct SeatDetailView: View {
                         Label(bookmarked ? "Vorgemerkt – beim nächsten Mal ausprobieren" : "Zum Ausprobieren vormerken",
                               systemImage: bookmarked ? "bookmark.fill" : "bookmark")
                     }
-                    .tint(bookmarked ? .blue : .accentColor)
+                    .foregroundStyle(bookmarked ? Theme.bookmark : Color.accentColor)
                 }
 
                 Section {
@@ -93,6 +102,16 @@ struct SeatDetailView: View {
                 } header: {
                     Text(hall.cinema.map { "\($0.name) · \(hall.name)" } ?? hall.name)
                 }
+
+                if let buddy = hall.buddyRating(at: position) {
+                    Section {
+                        BuddyRatingRow(
+                            overall: buddy.overall,
+                            items: Criterion.allCases.map { .init(id: $0.rawValue, symbol: $0.symbol, title: $0.title, value: buddy.value(for: $0)) },
+                            comment: buddy.comment
+                        )
+                    }
+                }
             }
             .scrollContentBackground(.hidden)
             .background(VelvetBackdrop())
@@ -101,6 +120,10 @@ struct SeatDetailView: View {
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Fertig") { dismiss() }
+                }
+                ToolbarItem(placement: .topBarLeading) {
+                    SeatCardShareButton(hall: hall, seats: [position])
+                        .labelStyle(.iconOnly)
                 }
             }
             .fullScreenCover(item: $viewing) { PhotoViewer(item: $0) }

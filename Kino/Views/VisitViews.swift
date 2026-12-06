@@ -1,0 +1,767 @@
+import SwiftUI
+import SwiftData
+import PhotosUI
+import Charts
+
+// MARK: - Kinobesuch erfassen
+
+/// „Kinobesuch bewerten“: Ticket fotografieren, Kino, Saal, Platz, Film und Datum werden erkannt
+/// und lassen sich korrigieren. Fehlende Kinos und Säle werden angelegt (Saal notfalls ohne Saalplan).
+/// Danach geht es direkt zur Bewertung von Platz, Saal und Kino.
+struct VisitCaptureView: View {
+    @Environment(\.modelContext) private var context
+    @Environment(\.dismiss) private var dismiss
+    @Query(sort: \Cinema.name) private var cinemas: [Cinema]
+
+    /// Vorauswahl, z. B. wenn der Besuch aus einer Kinoseite erfasst wird.
+    var presetCinema: Cinema? = nil
+
+    @State private var photoData: Data?
+    @State private var pickerItem: PhotosPickerItem?
+    @State private var showingCamera = false
+    @State private var reading = false
+    @State private var info: TicketInfo?
+
+    @State private var movieTitle = ""
+    @State private var movieRating = 0.0
+    @State private var date = Date.now
+    @State private var cinema: Cinema?
+    @State private var newCinemaName = ""
+    @State private var newCinemaCity = ""
+    @State private var hall: Hall?
+    @State private var newHallName = ""
+    @State private var rowLabel = ""
+    @State private var seatsText = ""
+    @State private var notes = ""
+
+    @State private var saved: Visit?
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if let saved {
+                    VisitRatePrompt(visit: saved) { dismiss() }
+                } else {
+                    form
+                }
+            }
+            .navigationTitle(saved == nil ? "Kinobesuch" : "Besuch gespeichert")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                if saved == nil {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Abbrechen", role: .cancel) { dismiss() }
+                    }
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Sichern", role: .confirm) { save() }
+                            .disabled(!canSave)
+                    }
+                }
+            }
+        }
+        .onAppear { if cinema == nil { cinema = presetCinema } }
+    }
+
+    private var canSave: Bool {
+        cinema != nil || !newCinemaName.trimmingCharacters(in: .whitespaces).isEmpty
+    }
+
+    // MARK: Formular
+
+    private var form: some View {
+        Form {
+            Section {
+                if let photoData, let image = UIImage(data: photoData) {
+                    Image(uiImage: image)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(maxHeight: 220)
+                        .frame(maxWidth: .infinity)
+                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                }
+                if UIImagePickerController.isSourceTypeAvailable(.camera) {
+                    Button("Ticket fotografieren", systemImage: "camera") { showingCamera = true }
+                }
+                PhotosPicker(selection: $pickerItem, matching: .images) {
+                    Label(photoData == nil ? "Ticket aus Fotos wählen" : "Anderes Foto wählen", systemImage: "photo")
+                }
+                if reading {
+                    HStack {
+                        ProgressView()
+                        Text("Ticket wird gelesen …").foregroundStyle(.secondary)
+                    }
+                } else if let info {
+                    Label(summary(of: info), systemImage: info.lines.isEmpty ? "exclamationmark.triangle" : "text.viewfinder")
+                        .foregroundStyle(info.lines.isEmpty ? .orange : .green)
+                    if !info.lines.isEmpty {
+                        DisclosureGroup("Erkannter Text") {
+                            Text(info.lines.joined(separator: "\n"))
+                                .font(.caption.monospaced())
+                                .foregroundStyle(.secondary)
+                                .textSelection(.enabled)
+                        }
+                    }
+                }
+            } header: {
+                Text("Ticket")
+            } footer: {
+                Text("Aus dem Foto werden Kino, Saal, Reihe, Platz, Film und Datum gelesen – alles lässt sich unten korrigieren.")
+            }
+
+            Section("Film") {
+                TextField("Filmtitel", text: $movieTitle)
+                DatePicker("Vorstellung", selection: $date)
+            }
+
+            Section {
+                MovieRatingInput(value: $movieRating)
+            } header: {
+                Text("Wie war der Film?")
+            } footer: {
+                Text("Über die Sterne wischen oder tippen, mit − und + in Zehntelschritten anpassen. Optional.")
+            }
+
+            Section {
+                Picker("Kino", selection: $cinema) {
+                    Text("Neues Kino …").tag(Cinema?.none)
+                    ForEach(cinemas) { Text($0.name).tag(Optional($0)) }
+                }
+                if cinema == nil {
+                    TextField("Name des Kinos", text: $newCinemaName)
+                    TextField("Ort", text: $newCinemaCity)
+                }
+            } header: {
+                Text("Kino")
+            }
+
+            Section {
+                Picker("Saal", selection: $hall) {
+                    Text(cinema?.halls.isEmpty == false ? "Neuer Saal …" : "Neuer Saal").tag(Hall?.none)
+                    ForEach(cinema?.sortedHalls ?? []) { Text($0.name).tag(Optional($0)) }
+                }
+                if hall == nil {
+                    TextField("Name, z. B. Saal 3", text: $newHallName)
+                }
+                HStack {
+                    TextField("Reihe", text: $rowLabel)
+                        .textInputAutocapitalization(.characters)
+                    Divider()
+                    TextField("Platz, z. B. 5, 6", text: $seatsText)
+                        .keyboardType(.numbersAndPunctuation)
+                }
+            } header: {
+                Text("Saal und Platz")
+            } footer: {
+                Text(seatFooter)
+            }
+
+            Section("Notiz") {
+                TextField("Mit wem, Eindruck …", text: $notes, axis: .vertical)
+                    .lineLimit(2...5)
+            }
+        }
+        .onChange(of: cinema) { _, newValue in
+            if let hall, hall.cinema != newValue { self.hall = nil }
+            if self.hall == nil, let newValue { self.hall = matchHall(newHallName, in: newValue) }
+        }
+        .onChange(of: pickerItem) { _, item in
+            guard let item else { return }
+            Task {
+                if let data = try? await item.loadTransferable(type: Data.self), let image = UIImage(data: data) {
+                    await use(image)
+                }
+                pickerItem = nil
+            }
+        }
+        .fullScreenCover(isPresented: $showingCamera) {
+            CameraPicker { image in Task { await use(image) } }.ignoresSafeArea()
+        }
+    }
+
+    private var seatFooter: String {
+        let seats = parsedSeats
+        guard !rowLabel.isEmpty, !seats.isEmpty else {
+            return "Ohne Reihe und Platz wird nur der Besuch gespeichert."
+        }
+        if let hall {
+            let missing = seats.filter { hall.layout.position(rowLabel: rowLabel, seatNumber: $0) == nil }
+            if missing.isEmpty { return "Im Saalplan gefunden: \(hall.layout.seatsText(resolved(in: hall.layout)))." }
+            return "Reihe \(rowLabel), Platz \(missing.map(String.init).joined(separator: ", ")) gibt es im Saalplan nicht – der Besuch wird ohne diese Plätze gespeichert."
+        }
+        return "Der Saal wird neu angelegt – zunächst mit einfachem Raster, der Saalplan lässt sich später einlesen."
+    }
+
+    private var parsedSeats: [Int] {
+        seatsText.components(separatedBy: CharacterSet.decimalDigits.inverted).compactMap(Int.init).filter { $0 > 0 }
+    }
+
+    private func resolved(in layout: HallLayout) -> [SeatPosition] {
+        parsedSeats.compactMap { layout.position(rowLabel: rowLabel, seatNumber: $0) }
+    }
+
+    private func summary(of info: TicketInfo) -> String {
+        if info.lines.isEmpty { return "Kein Text erkannt – Angaben bitte von Hand eintragen." }
+        var found: [String] = []
+        if info.cinemaName != nil { found.append("Kino") }
+        if info.hallName != nil { found.append("Saal") }
+        if info.rowLabel != nil { found.append("Reihe") }
+        if !info.seatNumbers.isEmpty { found.append("Platz") }
+        if info.movieTitle != nil { found.append("Film") }
+        if info.date != nil { found.append("Datum") }
+        if info.suggestedCinemaName != nil, info.cinemaName == nil { found.insert("Kino", at: 0) }
+        let text = found.isEmpty ? "Text gelesen, aber keine Angaben sicher erkannt." : "Erkannt: " + found.joined(separator: ", ")
+        return info.usedAssistant ? text + " (ergänzt mit Apple Intelligence)" : text
+    }
+
+    // MARK: Ticket lesen
+
+    private func use(_ image: UIImage) async {
+        photoData = ImageProcessing.jpegData(from: image)
+        guard let cgImage = image.normalizedCGImage() else { return }
+        reading = true
+        var result = await TicketReader.read(cgImage, knownCinemas: cinemas.map(\.name))
+        result = await TicketAssistant.complete(result)
+        reading = false
+        info = result
+        apply(result)
+    }
+
+    private func apply(_ info: TicketInfo) {
+        if let title = info.movieTitle { movieTitle = title }
+        if let d = info.date { date = d }
+        if let name = info.cinemaName, let match = cinemas.first(where: { $0.name == name }) {
+            cinema = match
+        } else if let suggested = info.suggestedCinemaName,
+                  let match = cinemas.first(where: { $0.name.localizedCaseInsensitiveContains(suggested) || suggested.localizedCaseInsensitiveContains($0.name) }) {
+            cinema = match
+        } else if cinema == nil {
+            newCinemaName = info.suggestedCinemaName ?? info.lines.first ?? ""
+            if let city = info.suggestedCity { newCinemaCity = city }
+        }
+        if let hallName = info.hallName {
+            newHallName = hallName
+            if let cinema { hall = matchHall(hallName, in: cinema) }
+        }
+        if let row = info.rowLabel { rowLabel = row }
+        if !info.seatNumbers.isEmpty { seatsText = info.seatNumbers.map(String.init).joined(separator: ", ") }
+    }
+
+    /// Saal mit gleicher Nummer bzw. gleichem Kennbuchstaben („Saal 3“ ↔ „Kino 3“).
+    private func matchHall(_ name: String, in cinema: Cinema) -> Hall? {
+        let key = name.split(separator: " ").last.map(String.init)?.uppercased()
+        guard let key, !key.isEmpty else { return nil }
+        return cinema.halls.first { $0.name.uppercased() == name.uppercased() }
+            ?? cinema.halls.first { $0.name.split(separator: " ").last.map { String($0).uppercased() } == key }
+    }
+
+    // MARK: Sichern
+
+    private func save() {
+        let targetCinema: Cinema
+        if let cinema {
+            targetCinema = cinema
+        } else {
+            targetCinema = Cinema(name: newCinemaName.trimmingCharacters(in: .whitespaces),
+                                  city: newCinemaCity.trimmingCharacters(in: .whitespaces))
+            context.insert(targetCinema)
+        }
+
+        var targetHall = hall
+        let trimmedHallName = newHallName.trimmingCharacters(in: .whitespaces)
+        if targetHall == nil, !trimmedHallName.isEmpty || !rowLabel.isEmpty {
+            targetHall = makeHall(named: trimmedHallName.isEmpty ? "Saal" : trimmedHallName, in: targetCinema)
+        }
+
+        let visit = Visit(date: date, movieTitle: movieTitle.trimmingCharacters(in: .whitespaces))
+        visit.ticketPhoto = photoData
+        visit.movieRating = movieRating
+        var note = notes.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let targetHall {
+            let positions = resolved(in: targetHall.layout)
+            visit.seatKeys = positions.map(\.key)
+            if positions.count < parsedSeats.count, !rowLabel.isEmpty {
+                let missing = "Laut Ticket: Reihe \(rowLabel), Platz \(seatsText)"
+                note = note.isEmpty ? missing : note + "\n" + missing
+            }
+        }
+        visit.notes = note
+        context.insert(visit)
+        visit.cinema = targetCinema
+        visit.hall = targetHall
+        try? context.save()
+        withAnimation { saved = visit }
+    }
+
+    /// Neuer Saal mit einfachem Raster, groß genug für die Plätze vom Ticket.
+    private func makeHall(named name: String, in cinema: Cinema) -> Hall {
+        let letters = !rowLabel.isEmpty && rowLabel.allSatisfy(\.isLetter)
+        let rowIndex: Int = {
+            if letters {
+                return rowLabel.uppercased().unicodeScalars.reduce(0) { $0 * 26 + Int($1.value) - 64 } - 1
+            }
+            return (Int(rowLabel) ?? 1) - 1
+        }()
+        var layout = HallLayout.standard
+        layout.rowLetters = letters
+        layout.rows = max(layout.rows, rowIndex + 1)
+        layout.columns = max(layout.columns, parsedSeats.max() ?? 0)
+        let newHall = Hall(name: name, layout: layout)
+        context.insert(newHall)
+        newHall.cinema = cinema
+        return newHall
+    }
+}
+
+/// Nach dem Speichern: direkt Platz, Saal und Kino bewerten.
+struct VisitRatePrompt: View {
+    let visit: Visit
+    let onDone: () -> Void
+
+    @State private var ratingSeat: SeatPosition?
+    @State private var ratingHall = false
+    @State private var ratingCinema = false
+
+    var body: some View {
+        List {
+            Section {
+                VisitTicket(visit: visit)
+                    .cardRow()
+            }
+            Section {
+                if let hall = visit.hall {
+                    ForEach(visit.seats) { seat in
+                        rateButton("Platz \(hall.layout.shortLabel(seat)) bewerten", symbol: "chair",
+                                   done: hall.rating(at: seat) != nil) { ratingSeat = seat }
+                    }
+                    rateButton("\(hall.name) bewerten", symbol: "theatermasks", done: hall.comment != nil) { ratingHall = true }
+                }
+                if let cinema = visit.cinema {
+                    rateButton("\(cinema.name) bewerten", symbol: "building.columns", done: cinema.rating != nil) { ratingCinema = true }
+                }
+            } header: {
+                Text("Bewerten")
+            } footer: {
+                Text("Vorhandene Bewertungen werden angepasst, nicht verdoppelt.")
+            }
+            Section {
+                Button("Fertig", action: onDone)
+                    .frame(maxWidth: .infinity)
+                    .bold()
+            }
+        }
+        .scrollContentBackground(.hidden)
+        .background(VelvetBackdrop())
+        .sheet(item: $ratingSeat) { seat in
+            if let hall = visit.hall {
+                SeatRatingEditView(hall: hall, position: seat, rating: hall.rating(at: seat))
+            }
+        }
+        .sheet(isPresented: $ratingHall) {
+            if let hall = visit.hall { HallCommentEditView(hall: hall, comment: hall.comment) }
+        }
+        .sheet(isPresented: $ratingCinema) {
+            if let cinema = visit.cinema { CinemaRatingEditView(cinema: cinema, rating: cinema.rating) }
+        }
+    }
+
+    private func rateButton(_ title: String, symbol: String, done: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack {
+                Label(title, systemImage: symbol)
+                Spacer()
+                if done {
+                    Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+                } else {
+                    Image(systemName: "chevron.right").foregroundStyle(.secondary)
+                }
+            }
+        }
+        .tint(.primary)
+    }
+}
+
+// MARK: - Darstellung eines Besuchs
+
+/// Besuch als Eintrittskarte: Film, Kino und Saal links, Datum im Abschnitt.
+struct VisitTicket: View {
+    let visit: Visit
+    private let stub: CGFloat = 86
+
+    var body: some View {
+        HStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text([visit.cinema?.name, visit.hall?.name].compactMap { $0 }.joined(separator: " · ").uppercased())
+                    .font(.caption2.weight(.semibold))
+                    .tracking(1.5)
+                    .foregroundStyle(Theme.gold)
+                    .lineLimit(1)
+                Text(visit.movieTitle.isEmpty ? "Ohne Titel" : visit.movieTitle)
+                    .font(.system(.title3, design: .serif).bold())
+                    .foregroundStyle(.white)
+                    .lineLimit(2)
+                if visit.movieRating > 0 {
+                    HStack(spacing: 6) {
+                        PreciseStars(value: visit.movieRating, size: 11)
+                        Text(visit.movieRating.scoreText)
+                            .font(.caption.bold())
+                            .foregroundStyle(Theme.gold)
+                    }
+                }
+                if let hall = visit.hall, !visit.seats.isEmpty {
+                    Text(hall.layout.seatsText(visit.seats))
+                        .font(.caption)
+                        .foregroundStyle(.white.opacity(0.75))
+                }
+                if visit.byBuddy {
+                    HStack(spacing: 4) {
+                        AntlerShape().fill(Theme.gold).frame(width: 18, height: 10)
+                        Text(BuddySettings.name).font(.caption2)
+                    }
+                    .foregroundStyle(.white.opacity(0.7))
+                }
+            }
+            .padding(.leading, 16)
+            .padding(.vertical, 14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            VStack(spacing: 0) {
+                Text(visit.date.formatted(.dateTime.day()))
+                    .font(.system(size: 28, weight: .bold, design: .serif))
+                    .foregroundStyle(Theme.gold)
+                Text(visit.date.formatted(.dateTime.month(.abbreviated)).uppercased())
+                    .font(.caption2.weight(.semibold)).tracking(1.5)
+                    .foregroundStyle(.white.opacity(0.7))
+                Text(visit.date.formatted(.dateTime.year()))
+                    .font(.caption2)
+                    .foregroundStyle(.white.opacity(0.5))
+            }
+            .frame(width: stub)
+        }
+        .frame(minHeight: 84)
+        .ticket(stub: stub) {
+            LinearGradient(colors: [Theme.velvet, Theme.velvetDark], startPoint: .topLeading, endPoint: .bottomTrailing)
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+struct VisitDetailView: View {
+    @Environment(\.modelContext) private var context
+    @Environment(\.dismiss) private var dismiss
+    @Bindable var visit: Visit
+
+    @State private var viewing: PhotoItem?
+    @State private var confirmingDelete = false
+    @State private var rating = false
+
+    var body: some View {
+        List {
+            Section {
+                VisitTicket(visit: visit).cardRow()
+            }
+            Section("Film") {
+                TextField("Filmtitel", text: $visit.movieTitle)
+                DatePicker("Vorstellung", selection: $visit.date)
+                TextField("Notiz", text: $visit.notes, axis: .vertical)
+            }
+            Section("Bewertung des Films") {
+                if visit.byBuddy {
+                    HStack {
+                        BuddyIcon(size: 22)
+                        PreciseStars(value: visit.movieRating, size: 18)
+                        Spacer()
+                        Text(visit.movieRating > 0 ? visit.movieRating.scoreText : "–")
+                            .font(.headline).foregroundStyle(Theme.gold)
+                    }
+                } else {
+                    MovieRatingInput(value: $visit.movieRating)
+                }
+            }
+            if let hall = visit.hall, !visit.seats.isEmpty {
+                Section {
+                    SeatMapView(layout: hall.layout, ratings: hall.ratingsByPosition,
+                                highlighted: Set(visit.seats)) { _ in }
+                        .allowsHitTesting(false)
+                        .frame(maxWidth: .infinity)
+                        .listRowInsets(EdgeInsets(top: 8, leading: 4, bottom: 8, trailing: 4))
+                        .listRowBackground(
+                            LinearGradient(colors: [Theme.velvet, Theme.velvetDark], startPoint: .top, endPoint: .bottom)
+                        )
+                        .environment(\.colorScheme, .dark)
+                    SeatCardShareButton(hall: hall, seats: visit.seats, movieTitle: visit.movieTitle, date: visit.date)
+                } header: {
+                    Text("Plätze")
+                }
+            }
+            if !visit.byBuddy {
+                Section {
+                    Button("Platz, Saal und Kino bewerten", systemImage: "star.bubble") { rating = true }
+                }
+            }
+            if let data = visit.ticketPhoto, let image = UIImage(data: data) {
+                Section("Ticket") {
+                    Button { viewing = PhotoItem(data: data) } label: {
+                        Image(uiImage: image)
+                            .resizable()
+                            .scaledToFit()
+                            .frame(maxHeight: 260)
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            Section {
+                Button("Besuch löschen", systemImage: "trash", role: .destructive) { confirmingDelete = true }
+            }
+        }
+        .scrollContentBackground(.hidden)
+        .background(VelvetBackdrop())
+        .navigationTitle(visit.movieTitle.isEmpty ? "Kinobesuch" : visit.movieTitle)
+        .navigationBarTitleDisplayMode(.inline)
+        .fullScreenCover(item: $viewing) { PhotoViewer(item: $0) }
+        .sheet(isPresented: $rating) {
+            NavigationStack {
+                VisitRatePrompt(visit: visit) { rating = false }
+                    .navigationTitle("Bewerten")
+                    .navigationBarTitleDisplayMode(.inline)
+            }
+        }
+        .confirmationDialog("Besuch löschen?", isPresented: $confirmingDelete, titleVisibility: .visible) {
+            Button("Löschen", role: .destructive) {
+                context.delete(visit)
+                dismiss()
+            }
+        } message: {
+            Text("Bewertungen von Platz, Saal und Kino bleiben erhalten.")
+        }
+    }
+}
+
+// MARK: - Alle Besuche und Statistik
+
+struct VisitsView: View {
+    @Query(sort: \Visit.date, order: .reverse) private var visits: [Visit]
+    @State private var capturing = false
+    @AppStorage("perspective") private var perspective: Perspective = .me
+
+    private var shown: [Visit] { visits.filter { perspective.includes(byBuddy: $0.byBuddy) } }
+
+    var body: some View {
+        List {
+            if visits.contains(where: \.byBuddy) {
+                Section {
+                    PerspectivePicker(perspective: $perspective)
+                }
+            }
+            if !shown.isEmpty {
+                Section {
+                    VisitStatistics(visits: shown).cardRow()
+                } header: {
+                    Text("Statistik")
+                }
+            }
+            ForEach(years, id: \.self) { year in
+                Section {
+                    ForEach(shown.filter { Calendar.current.component(.year, from: $0.date) == year }) { visit in
+                        NavigationLink(value: visit) { VisitTicket(visit: visit) }
+                            .buttonStyle(.plain)
+                            .cardRow()
+                    }
+                } header: {
+                    Text(String(year))
+                }
+            }
+        }
+        .scrollContentBackground(.hidden)
+        .background(VelvetBackdrop())
+        .overlay {
+            if shown.isEmpty {
+                ContentUnavailableView {
+                    Label("Noch keine Kinobesuche", systemImage: "ticket")
+                } description: {
+                    Text("Nach dem Film das Ticket fotografieren – Kino, Saal, Platz und Film werden erkannt.")
+                } actions: {
+                    Button("Kinobesuch bewerten") { capturing = true }
+                        .buttonStyle(.borderedProminent)
+                }
+            }
+        }
+        .navigationTitle("Kinobesuche")
+        .toolbar {
+            Button("Kinobesuch bewerten", systemImage: "ticket") { capturing = true }
+        }
+        .sheet(isPresented: $capturing) { VisitCaptureView() }
+    }
+
+    private var years: [Int] {
+        Array(Set(shown.map { Calendar.current.component(.year, from: $0.date) })).sorted(by: >)
+    }
+}
+
+/// Kennzahlen und Verlauf der Kinobesuche.
+struct VisitStatistics: View {
+    let visits: [Visit]
+
+    private struct MonthCount: Identifiable {
+        let month: Date
+        let count: Int
+        var id: Date { month }
+    }
+
+    var body: some View {
+        let calendar = Calendar.current
+        let thisYear = visits.filter { calendar.isDate($0.date, equalTo: .now, toGranularity: .year) }.count
+        let byCinema = Dictionary(grouping: visits.compactMap(\.cinema), by: \.persistentModelID)
+        let topCinema = byCinema.values.max { $0.count < $1.count }
+        let byHall = Dictionary(grouping: visits.compactMap(\.hall), by: \.persistentModelID)
+        let topHall = byHall.values.max { $0.count < $1.count }
+        let seatVisits = visits.flatMap { v in v.seats.map { (v.hall, $0) } }
+        let topSeat = Dictionary(grouping: seatVisits.filter { $0.0 != nil }) { "\($0.0!.persistentModelID.hashValue)|\($0.1.key)" }
+            .values.max { $0.count < $1.count }
+
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(spacing: 0) {
+                stat("\(visits.count)", visits.count == 1 ? "Film" : "Filme")
+                stat("\(thisYear)", "dieses Jahr")
+                stat("\(byCinema.count)", byCinema.count == 1 ? "Kino" : "Kinos")
+            }
+
+            Chart(months) { item in
+                BarMark(x: .value("Monat", item.month, unit: .month), y: .value("Filme", item.count))
+                    .foregroundStyle(Theme.gold.gradient)
+                    .cornerRadius(3)
+            }
+            .chartXAxis {
+                AxisMarks(values: .stride(by: .month, count: 2)) { _ in
+                    AxisValueLabel(format: .dateTime.month(.narrow))
+                }
+            }
+            .chartYAxis {
+                AxisMarks(values: .automatic(desiredCount: 3)) { _ in
+                    AxisGridLine().foregroundStyle(.white.opacity(0.1))
+                    AxisValueLabel()
+                }
+            }
+            .frame(height: 110)
+            .accessibilityLabel("Filme pro Monat, letzte zwölf Monate")
+
+            VStack(alignment: .leading, spacing: 8) {
+                if let cinema = topCinema?.first {
+                    fact("building.columns", "Stammkino", "\(cinema.name) · \(topCinema!.count)×")
+                }
+                if let hall = topHall?.first {
+                    fact("door.left.hand.open", "Häufigster Saal", "\(hall.cinema?.name ?? "") \(hall.name) · \(topHall!.count)×")
+                }
+                if let best = visits.filter({ $0.movieRating > 0 }).max(by: { ($0.movieRating, $0.date) < ($1.movieRating, $1.date) }) {
+                    fact("star.fill", "Bester Film", "\(best.movieTitle.isEmpty ? "Ohne Titel" : best.movieTitle) · \(best.movieRating.scoreText)")
+                }
+                let ratedFilms = visits.map(\.movieRating).filter { $0 > 0 }
+                if ratedFilms.count > 1 {
+                    fact("chart.bar", "Ø Filmbewertung", (ratedFilms.reduce(0, +) / Double(ratedFilms.count)).scoreText)
+                }
+                if let group = topSeat, let hall = group.first?.0, let seat = group.first?.1 {
+                    fact("chair", "Stammplatz", "\(hall.name), \(hall.layout.label(seat)) · \(group.count)×")
+                }
+            }
+        }
+        .padding(16)
+        .foregroundStyle(.white)
+        .background(
+            LinearGradient(colors: Theme.bronze, startPoint: .topLeading, endPoint: .bottomTrailing),
+            in: RoundedRectangle(cornerRadius: 22, style: .continuous)
+        )
+        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Theme.gold.opacity(0.3), lineWidth: 1))
+        .environment(\.colorScheme, .dark)
+    }
+
+    private var months: [MonthCount] {
+        let calendar = Calendar.current
+        let start = calendar.date(from: calendar.dateComponents([.year, .month], from: .now))!
+        return (0..<12).reversed().map { offset in
+            let month = calendar.date(byAdding: .month, value: -offset, to: start)!
+            let count = visits.filter { calendar.isDate($0.date, equalTo: month, toGranularity: .month) }.count
+            return MonthCount(month: month, count: count)
+        }
+    }
+
+    private func stat(_ value: String, _ caption: String) -> some View {
+        VStack(spacing: 2) {
+            Text(value)
+                .font(.system(size: 30, weight: .bold, design: .serif))
+                .foregroundStyle(Theme.gold)
+            Text(caption.uppercased())
+                .font(.caption2.weight(.semibold))
+                .tracking(1)
+                .foregroundStyle(.white.opacity(0.65))
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private func fact(_ symbol: String, _ title: String, _ value: String) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: symbol)
+                .foregroundStyle(Theme.gold)
+                .frame(width: 22)
+            Text(title).foregroundStyle(.white.opacity(0.65))
+            Spacer()
+            Text(value).fontWeight(.semibold).lineLimit(1).minimumScaleFactor(0.8)
+        }
+        .font(.subheadline)
+    }
+}
+
+/// Filme, die in einem Kino gesehen wurden – für die Kinoseite.
+struct CinemaVisitsSection: View {
+    let cinema: Cinema
+    @State private var capturing = false
+
+    var body: some View {
+        Section {
+            ForEach(cinema.sortedVisits) { visit in
+                NavigationLink(value: visit) {
+                    HStack(spacing: 12) {
+                        Group {
+                            if visit.byBuddy {
+                                BuddyIcon(size: 24)
+                            } else {
+                                Image(systemName: "film").foregroundStyle(Theme.gold)
+                            }
+                        }
+                        .frame(width: 26)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(visit.movieTitle.isEmpty ? "Ohne Titel" : visit.movieTitle)
+                                .font(.body.weight(.semibold))
+                            Text(([visit.movieRating > 0 ? "★ \(visit.movieRating.scoreText)" : nil,
+                                   visit.date.formatted(date: .abbreviated, time: .omitted), visit.hall?.name]
+                                  + [visit.hall.flatMap { h in visit.seats.isEmpty ? nil : h.layout.seatsText(visit.seats) }])
+                                .compactMap { $0 }.joined(separator: " · "))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+            }
+            Button("Kinobesuch bewerten", systemImage: "ticket") { capturing = true }
+        } header: {
+            Text(cinema.visits.isEmpty ? "Gesehene Filme" : "Gesehene Filme · \(cinema.visits.count)")
+        }
+        .sheet(isPresented: $capturing) { VisitCaptureView(presetCinema: cinema) }
+    }
+}
+
+/// Umschalter „Ich / Buddy / Beide“.
+struct PerspectivePicker: View {
+    @Binding var perspective: Perspective
+
+    var body: some View {
+        PerspectiveChips(perspective: $perspective)
+    }
+}
+
+/// Name des Kino-Buddys (frei wählbar).
+enum BuddySettings {
+    static var name: String {
+        let stored = UserDefaults.standard.string(forKey: "buddyName") ?? ""
+        return stored.isEmpty ? "Buddy" : stored
+    }
+}
