@@ -396,6 +396,10 @@ final class Visit {
     @Attribute(.externalStorage) var ticketPhoto: Data?
     /// Stammt aus dem Kino-Paket des Buddys.
     var byBuddy: Bool = false
+    /// Geplanter Besuch (Reservierung oder vorab gekauftes Ticket), noch nicht bewertet.
+    var planned: Bool = false
+    /// Kennung der Erinnerungs-Mitteilung.
+    var reminderID: String = ""
     var cinema: Cinema?
     var hall: Hall?
 

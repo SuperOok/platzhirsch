@@ -25,6 +25,9 @@ struct VisitCaptureView: View {
     @State private var movieTitle = ""
     @State private var movieRating = 0.0
     @State private var date = Date.now
+    /// Geplanter Besuch: Datum liegt in der Zukunft (Reservierung, vorab gekauftes Ticket).
+    @State private var planned = false
+    @State private var plannedTouched = false
     @State private var cinema: Cinema?
     @State private var newCinemaName = ""
     @State private var newCinemaCity = ""
@@ -48,13 +51,15 @@ struct VisitCaptureView: View {
     var body: some View {
         NavigationStack {
             Group {
-                if let saved {
+                if let saved, saved.planned {
+                    PlannedConfirmation(visit: saved) { dismiss() }
+                } else if let saved {
                     VisitRatePrompt(visit: saved) { dismiss() }
                 } else {
                     form
                 }
             }
-            .navigationTitle(saved == nil ? "Kinobesuch" : "Besuch gespeichert")
+            .navigationTitle(saved == nil ? "Ticket erfassen" : saved!.planned ? "Besuch geplant" : "Besuch gespeichert")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 if saved == nil {
@@ -69,6 +74,15 @@ struct VisitCaptureView: View {
             }
         }
         .onAppear { if cinema == nil { cinema = presetCinema } }
+    }
+
+    /// Wohin der Besuch einsortiert wird – abhängig vom Datum der Vorstellung.
+    private var classificationText: String {
+        let noDate = info != nil && info?.date == nil && !plannedTouched
+        let base = planned
+            ? "Einsortiert unter „Geplante Kinobesuche“, weil die Vorstellung noch bevorsteht. Nach dem Film erinnert eine Mitteilung ans Bewerten."
+            : "Einsortiert unter „Kinobesuche“, weil die Vorstellung schon stattgefunden hat."
+        return noDate ? "Auf dem Ticket wurde kein Datum erkannt – bitte Vorstellung prüfen, davon hängt die Einordnung ab. " + base : base
     }
 
     private var canSave: Bool {
@@ -114,20 +128,29 @@ struct VisitCaptureView: View {
             } header: {
                 Text("Ticket")
             } footer: {
-                Text("Aus dem Foto werden Kino, Saal, Reihe, Platz, Film und Datum gelesen – alles lässt sich unten korrigieren.")
-            }
-
-            Section("Film") {
-                TextField("Filmtitel", text: $movieTitle)
-                DatePicker("Vorstellung", selection: $date)
+                Text("Ticket oder Reservierungsbestätigung (auch als Screenshot): Kino, Saal, Reihe, Platz, Film und Datum werden gelesen – alles lässt sich unten korrigieren.")
             }
 
             Section {
-                MovieRatingInput(value: $movieRating)
+                TextField("Filmtitel", text: $movieTitle)
+                DatePicker("Vorstellung", selection: $date)
+                Toggle(isOn: Binding { planned } set: { planned = $0; plannedTouched = true }) {
+                    Label("Geplanter Besuch", systemImage: "calendar.badge.clock")
+                }
             } header: {
-                Text("Wie war der Film?")
+                Text("Film")
             } footer: {
-                Text("Über die Sterne wischen oder tippen, mit − und + in Zehntelschritten anpassen. Optional.")
+                Text(classificationText)
+            }
+
+            if !planned {
+                Section {
+                    MovieRatingInput(value: $movieRating)
+                } header: {
+                    Text("Wie war der Film?")
+                } footer: {
+                    Text("Über die Sterne wischen oder tippen, mit − und + in Zehntelschritten anpassen. Optional.")
+                }
             }
 
             Section {
@@ -206,6 +229,10 @@ struct VisitCaptureView: View {
             if self.hall == nil, let newValue { self.hall = matchHall(newHallName, in: newValue) }
         }
         .task(id: newCinemaName) { await searchSuggestions() }
+        .onChange(of: date, initial: true) { _, newDate in
+            // Vorstellung in der Zukunft: als geplant vormerken, solange nicht von Hand umgestellt.
+            if !plannedTouched { planned = newDate > Date.now.addingTimeInterval(30 * 60) }
+        }
         .onChange(of: pickerItem) { _, item in
             guard let item else { return }
             Task {
@@ -364,7 +391,8 @@ struct VisitCaptureView: View {
 
         let visit = Visit(date: date, movieTitle: movieTitle.trimmingCharacters(in: .whitespaces))
         visit.ticketPhoto = photoData
-        visit.movieRating = movieRating
+        visit.movieRating = planned ? 0 : movieRating
+        visit.planned = planned
         var note = notes.trimmingCharacters(in: .whitespacesAndNewlines)
         if let targetHall {
             let positions = resolved(in: targetHall.layout)
@@ -379,6 +407,7 @@ struct VisitCaptureView: View {
         visit.cinema = targetCinema
         visit.hall = targetHall
         try? context.save()
+        if planned { Task { await VisitReminder.schedule(visit) } }
         withAnimation { saved = visit }
     }
 
@@ -404,7 +433,7 @@ struct VisitCaptureView: View {
 
 /// Nach dem Speichern: direkt Platz, Saal und Kino bewerten.
 struct VisitRatePrompt: View {
-    let visit: Visit
+    @Bindable var visit: Visit
     let onDone: () -> Void
 
     @State private var ratingSeat: SeatPosition?
@@ -416,6 +445,13 @@ struct VisitRatePrompt: View {
             Section {
                 VisitTicket(visit: visit)
                     .cardRow()
+            }
+            if visit.planned {
+                Section {
+                    MovieRatingInput(value: $visit.movieRating)
+                } header: {
+                    Text("Wie war der Film?")
+                }
             }
             Section {
                 if let hall = visit.hall {
@@ -434,9 +470,16 @@ struct VisitRatePrompt: View {
                 Text("Vorhandene Bewertungen werden angepasst, nicht verdoppelt.")
             }
             Section {
-                Button("Fertig", action: onDone)
-                    .frame(maxWidth: .infinity)
-                    .bold()
+                Button("Fertig") {
+                    // Ein geplanter Besuch, dessen Vorstellung begonnen hat, gilt als besucht.
+                    if visit.planned, visit.date <= .now {
+                        visit.planned = false
+                        VisitReminder.cancel(visit)
+                    }
+                    onDone()
+                }
+                .frame(maxWidth: .infinity)
+                .bold()
             }
         }
         .scrollContentBackground(.hidden)
@@ -467,6 +510,119 @@ struct VisitRatePrompt: View {
             }
         }
         .tint(.primary)
+    }
+}
+
+/// Nach dem Speichern eines geplanten Besuchs: Bestätigung mit Erinnerungszeit.
+struct PlannedConfirmation: View {
+    let visit: Visit
+    let onDone: () -> Void
+
+    var body: some View {
+        List {
+            Section {
+                VisitTicket(visit: visit).cardRow()
+            }
+            Section {
+                Label {
+                    Text("Erinnerung zum Bewerten am \(VisitReminder.reminderDate(for: visit).formatted(.dateTime.weekday(.wide).day().month(.wide).hour().minute()))")
+                } icon: {
+                    Image(systemName: "bell.badge").foregroundStyle(Theme.gold)
+                }
+                if let hall = visit.hall, !visit.seats.isEmpty {
+                    SeatCardShareButton(hall: hall, seats: visit.seats, movieTitle: visit.movieTitle, date: visit.date)
+                }
+            } footer: {
+                Text("Der Besuch steht auf der Startseite unter „Geplante Kinobesuche“.")
+            }
+            Section {
+                Button("Fertig", action: onDone)
+                    .frame(maxWidth: .infinity)
+                    .bold()
+            }
+        }
+        .scrollContentBackground(.hidden)
+        .background(VelvetBackdrop())
+    }
+}
+
+struct PlannedVisitsRoute: Hashable {}
+
+/// Geplante Kinobesuche: anstehende zuerst; vorbei, aber noch unbewertet, oben mit Hinweis.
+struct PlannedVisitsView: View {
+    @Query(filter: #Predicate<Visit> { $0.planned }, sort: \Visit.date) private var visits: [Visit]
+    @State private var capturing = false
+    @State private var rating: Visit?
+
+    var body: some View {
+        let due = visits.filter { VisitReminder.isDue($0) }
+        let upcoming = visits.filter { !VisitReminder.isDue($0) }
+        List {
+            if !due.isEmpty {
+                Section {
+                    ForEach(due) { visit in
+                        Button { rating = visit } label: {
+                            VStack(alignment: .leading, spacing: 6) {
+                                VisitTicket(visit: visit)
+                                Label("Jetzt bewerten", systemImage: "star.bubble")
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(Theme.gold)
+                                    .padding(.leading, 6)
+                            }
+                        }
+                        .buttonStyle(.plain)
+                        .cardRow()
+                    }
+                } header: {
+                    Text("Bewertung offen")
+                }
+            }
+            if !upcoming.isEmpty {
+                Section {
+                    ForEach(upcoming) { visit in
+                        NavigationLink(value: visit) {
+                            VStack(alignment: .leading, spacing: 4) {
+                                VisitTicket(visit: visit)
+                                Text(visit.date.formatted(.relative(presentation: .named)).capitalized)
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(.secondary)
+                                    .padding(.leading, 6)
+                            }
+                        }
+                        .buttonStyle(.plain)
+                        .cardRow()
+                    }
+                } header: {
+                    Text("Demnächst")
+                }
+            }
+        }
+        .scrollContentBackground(.hidden)
+        .background(VelvetBackdrop())
+        .overlay {
+            if visits.isEmpty {
+                ContentUnavailableView {
+                    Label("Nichts geplant", systemImage: "calendar.badge.clock")
+                } description: {
+                    Text("Reservierungsbestätigung oder vorab gekauftes Ticket fotografieren – der Besuch erscheint hier.")
+                } actions: {
+                    Button("Ticket erfassen") { capturing = true }
+                        .buttonStyle(.borderedProminent)
+                }
+            }
+        }
+        .navigationTitle("Geplante Kinobesuche")
+        .toolbar {
+            Button("Ticket erfassen", systemImage: "ticket") { capturing = true }
+        }
+        .sheet(isPresented: $capturing) { VisitCaptureView() }
+        .sheet(item: $rating) { visit in
+            NavigationStack {
+                VisitRatePrompt(visit: visit) { rating = nil }
+                    .navigationTitle("Kinobesuch bewerten")
+                    .navigationBarTitleDisplayMode(.inline)
+            }
+        }
     }
 }
 
@@ -549,11 +705,23 @@ struct VisitDetailView: View {
             Section {
                 VisitTicket(visit: visit).cardRow()
             }
-            Section("Film") {
+            Section {
                 TextField("Filmtitel", text: $visit.movieTitle)
                 DatePicker("Vorstellung", selection: $visit.date)
                 TextField("Notiz", text: $visit.notes, axis: .vertical)
+                if !visit.byBuddy {
+                    Toggle(isOn: $visit.planned) {
+                        Label("Geplanter Besuch", systemImage: "calendar.badge.clock")
+                    }
+                }
+            } header: {
+                Text("Film")
+            } footer: {
+                if visit.planned, VisitReminder.reminderDate(for: visit) > .now {
+                    Text("Erinnerung zum Bewerten am \(VisitReminder.reminderDate(for: visit).formatted(date: .abbreviated, time: .shortened)).")
+                }
             }
+            if !visit.planned || VisitReminder.isDue(visit) {
             Section("Bewertung des Films") {
                 if visit.byBuddy {
                     HStack {
@@ -566,6 +734,7 @@ struct VisitDetailView: View {
                 } else {
                     MovieRatingInput(value: $visit.movieRating)
                 }
+            }
             }
             if let hall = visit.hall, !visit.seats.isEmpty {
                 Section {
@@ -583,7 +752,7 @@ struct VisitDetailView: View {
                     Text("Plätze")
                 }
             }
-            if !visit.byBuddy {
+            if !visit.byBuddy, !visit.planned || VisitReminder.isDue(visit) {
                 Section {
                     Button("Platz, Saal und Kino bewerten", systemImage: "star.bubble") { rating = true }
                 }
@@ -616,8 +785,11 @@ struct VisitDetailView: View {
                     .navigationBarTitleDisplayMode(.inline)
             }
         }
+        .onChange(of: visit.date) { Task { await VisitReminder.schedule(visit) } }
+        .onChange(of: visit.planned) { Task { await VisitReminder.schedule(visit) } }
         .confirmationDialog("Besuch löschen?", isPresented: $confirmingDelete, titleVisibility: .visible) {
             Button("Löschen", role: .destructive) {
+                VisitReminder.cancel(visit)
                 context.delete(visit)
                 dismiss()
             }
@@ -634,7 +806,7 @@ struct VisitsView: View {
     @State private var capturing = false
     @AppStorage("perspective") private var perspective: Perspective = .me
 
-    private var shown: [Visit] { visits.filter { perspective.includes(byBuddy: $0.byBuddy) } }
+    private var shown: [Visit] { visits.filter { !$0.planned && perspective.includes(byBuddy: $0.byBuddy) } }
 
     var body: some View {
         List {
@@ -669,16 +841,16 @@ struct VisitsView: View {
                 ContentUnavailableView {
                     Label("Noch keine Kinobesuche", systemImage: "ticket")
                 } description: {
-                    Text("Nach dem Film das Ticket fotografieren – Kino, Saal, Platz und Film werden erkannt.")
+                    Text("Ticket oder Reservierung fotografieren – Kino, Saal, Platz, Film und Datum werden erkannt, Besuche in der Zukunft landen unter „Geplante Kinobesuche“.")
                 } actions: {
-                    Button("Kinobesuch bewerten") { capturing = true }
+                    Button("Ticket erfassen") { capturing = true }
                         .buttonStyle(.borderedProminent)
                 }
             }
         }
         .navigationTitle("Kinobesuche")
         .toolbar {
-            Button("Kinobesuch bewerten", systemImage: "ticket") { capturing = true }
+            Button("Ticket erfassen", systemImage: "ticket") { capturing = true }
         }
         .sheet(isPresented: $capturing) { VisitCaptureView() }
     }
@@ -807,7 +979,7 @@ struct CinemaVisitsSection: View {
 
     var body: some View {
         Section {
-            ForEach(cinema.sortedVisits) { visit in
+            ForEach(cinema.sortedVisits.filter { !$0.planned }) { visit in
                 NavigationLink(value: visit) {
                     HStack(spacing: 12) {
                         Group {
@@ -831,9 +1003,10 @@ struct CinemaVisitsSection: View {
                     }
                 }
             }
-            Button("Kinobesuch bewerten", systemImage: "ticket") { capturing = true }
+            Button("Ticket erfassen", systemImage: "ticket") { capturing = true }
         } header: {
-            Text(cinema.visits.isEmpty ? "Gesehene Filme" : "Gesehene Filme · \(cinema.visits.count)")
+            let seen = cinema.visits.filter { !$0.planned }.count
+            Text(seen == 0 ? "Gesehene Filme" : "Gesehene Filme · \(seen)")
         }
         .sheet(isPresented: $capturing) { VisitCaptureView(presetCinema: cinema) }
     }

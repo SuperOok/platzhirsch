@@ -103,7 +103,7 @@ enum BuddyExchange {
                         }
                     )
                 },
-                visits: cinema.visits.filter { !$0.byBuddy }.map { v in
+                visits: cinema.visits.filter { !$0.byBuddy && !$0.planned }.map { v in
                     .init(date: v.date, movieTitle: v.movieTitle, movieRating: v.movieRating > 0 ? v.movieRating : nil, notes: v.notes, hallName: v.hall?.name, seatKeys: v.seatKeys)
                 }
             )

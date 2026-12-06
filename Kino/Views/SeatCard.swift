@@ -64,7 +64,7 @@ struct SeatCardView: View {
             SeatMapView(layout: layout, highlighted: Set(seats), fixedCellWidth: cellWidth) { _ in }
                 .frame(maxWidth: .infinity)
 
-            Text("Platzhirsch")
+            Text("Kino Platzhirsch")
                 .font(.caption2.weight(.semibold))
                 .tracking(1.5)
                 .foregroundStyle(.white.opacity(0.45))
@@ -109,6 +109,8 @@ struct SeatCardShareButton: View {
                           preview: SharePreview("Platzkarte · \(hall.layout.seatsText(seats))", image: Image(uiImage: image))) {
                     Label(title, systemImage: "square.and.arrow.up")
                 }
+                // Ohne eigenen Stil löst in einer Listenzeile jeder Tipp auf die Zeile das Teilen aus.
+                .buttonStyle(.borderless)
             } else {
                 Label(title, systemImage: "square.and.arrow.up").foregroundStyle(.secondary)
             }

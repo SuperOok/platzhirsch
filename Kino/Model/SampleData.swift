@@ -5,6 +5,22 @@ import UIKit
 #if DEBUG
 /// Beispieldaten zum Ausprobieren. Start mit Launch-Argument `-seedSampleData`.
 enum SampleData {
+    /// Testhilfe: Start mit `-seedPlannedVisits` legt einen anstehenden und einen fälligen geplanten Besuch an.
+    static func seedPlannedVisitsIfRequested(_ context: ModelContext) {
+        guard ProcessInfo.processInfo.arguments.contains("-seedPlannedVisits"),
+              let cinema = try? context.fetch(FetchDescriptor<Cinema>()).first(where: { $0.name == "Schauburg" }) else { return }
+        let upcoming = Visit(date: .now.addingTimeInterval(2 * 86_400), movieTitle: "Das Kanu des Manitu")
+        upcoming.planned = true
+        upcoming.seatKeys = ["8:6", "8:7"]
+        let due = Visit(date: .now.addingTimeInterval(-4 * 3600), movieTitle: "Zoomania 2")
+        due.planned = true
+        for v in [upcoming, due] {
+            context.insert(v)
+            v.cinema = cinema
+            v.hall = cinema.halls.first
+        }
+    }
+
     /// Testhilfe: Start mit `-importBuddyPackage <Pfad>` liest ein Kino-Paket ein.
     static func importBuddyPackageIfRequested(_ context: ModelContext) {
         let args = ProcessInfo.processInfo.arguments

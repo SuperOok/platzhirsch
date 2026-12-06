@@ -83,9 +83,16 @@ nonisolated enum TicketReader {
         // dürfen durch Punkt, Doppelpunkt oder Zeilenumbruch getrennt sein („Sitz:\n3“).
         let sep = #"[\s.:]*"#
         let seatValue = #"([0-9]{1,3}(?:\s*(?:[-,+&]|und|bis)\s*[0-9]{1,3})*)"#
-        if let m = firstMatch(#"(?i)\b(?:reihe|rh|row|r)"# + sep + #"([0-9]{1,2}|[A-Z]{1,2})\b\s*[,/|-]?\s*(?:sitzplatz|platz|sitz|seat|pl|p|s)"# + sep + seatValue, in: joined) {
-            info.rowLabel = m[1].uppercased()
-            info.seatNumbers = seatList(m[2])
+        // Alle Paare einsammeln („Reihe 3, Sitz 4 | Reihe 3, Sitz 3“); Plätze derselben Reihe zusammenfassen.
+        let pairs = allMatches(#"(?i)\b(?:reihe|rh|row|r)"# + sep + #"([0-9]{1,2}|[A-Z]{1,2})\b\s*[,/|-]?\s*(?:sitzplatz|platz|sitz|seat|pl|p|s)"# + sep + seatValue, in: joined)
+        if let first = pairs.first {
+            let row = first[1].uppercased()
+            info.rowLabel = row
+            var seats: [Int] = []
+            for pair in pairs where pair[1].uppercased() == row {
+                for n in seatList(pair[2]) where !seats.contains(n) { seats.append(n) }
+            }
+            info.seatNumbers = seats.sorted()
         } else {
             if let m = firstMatch(#"(?i)\b(?:reihe|rh|row)"# + sep + #"([0-9]{1,2}|[A-Z]{1,2})\b"#, in: joined) {
                 info.rowLabel = m[1].uppercased()
@@ -97,12 +104,25 @@ nonisolated enum TicketReader {
 
         info.date = date(in: joined)
 
-        // Filmtitel: größte Schrift unter den Zeilen, die nichts anderes beschreiben.
+        // Filmtitel mit Beschriftung („Vorstellung: Sneak Preview | FSK 16“, „Film: …“) hat Vorrang.
+        if let m = firstMatch(#"(?im)^\s*(?:vorstellung|film|filmtitel|titel|movie|veranstaltung)\s*:\s*(.+)$"#, in: joined) {
+            let title = m[1]
+                .components(separatedBy: "|").first!
+                .replacingOccurrences(of: #"(?i)\s*[-–(]?\s*(fsk|ab)\s*\d+.*$"#, with: "", options: .regularExpression)
+                .trimmingCharacters(in: .whitespaces)
+            if title.filter(\.isLetter).count >= 2 {
+                info.movieTitle = tidyTitle(title)
+                return info
+            }
+        }
+
+        // Sonst: größte Schrift unter den Zeilen, die nichts anderes beschreiben.
         let noise = #"(?i)(reihe|platz|sitz|saal|kino\s*\d|ticket|eintritt|karte|erwachsen|kind|ermäßig|preis|eur|€|mwst|ust|steuer|www|http|\.de\b|kasse|datum|uhr|beginn|einlass|vorstellung|bon|beleg|nr\.|str\.|straße|tel|danke|viel spa|fsk|ab \d+|loge|parkett|rang|online|barcode|vielen|\brow\b|\bseat|\bscreen\b)"#
         let candidates = lines.enumerated().filter { i, line in
             let t = line.text.trimmingCharacters(in: .whitespaces)
             guard !used.contains(i), t.count >= 2 else { return false }
             if t.range(of: noise, options: .regularExpression) != nil { return false }
+            if t.hasSuffix("...") || t.hasSuffix("…") { return false }   // abgeschnittene Betreffzeilen
             let digits = t.filter(\.isNumber).count
             return Double(digits) / Double(t.count) < 0.3 && t.filter(\.isLetter).count >= 3
         }
@@ -141,8 +161,26 @@ nonisolated enum TicketReader {
         if let y = year, y < 100 { year = y + 2000 }
 
         var hour: Int?, minute: Int?
-        if let t = firstMatch(#"\b([01]?[0-9]|2[0-3])[:.]([0-5][0-9])\s*(?:uhr|h)?\b"#, in: text, excluding: dateText.isEmpty ? nil : dateText),
-           let h = Int(t[1]), let mi = Int(t[2]) {
+        let timePattern = #"\b([01]?[0-9]|2[0-3])[:.]([0-5][0-9])\s*(?:uhr|h)?\b"#
+        // 1. Uhrzeit direkt hinter dem Datum („23.12.26 20:30“)
+        var t: [String]?
+        if !dateText.isEmpty, let range = text.range(of: dateText) {
+            let after = String(text[range.upperBound...].prefix(30))
+            t = firstMatch(timePattern, in: after)
+        }
+        // 2. Uhrzeit mit Beschriftung („Beginn 20:15“, „Uhrzeit: 19:45“)
+        if t == nil, let labeled = firstMatch(#"(?i)(?:uhrzeit|beginn|einlass|start|um)[\s.:]*([01]?[0-9]|2[0-3])[:.]([0-5][0-9])"#, in: text) {
+            t = labeled
+        }
+        // 3. Sonst die erste Uhrzeit, die nicht allein in einer Zeile steht (Statusleiste eines Screenshots)
+        //    und nicht Teil des Datums ist.
+        if t == nil {
+            let lines = text.components(separatedBy: .newlines)
+            for line in lines where line.trimmingCharacters(in: .whitespaces).range(of: #"^\d{1,2}:\d{2}$"#, options: .regularExpression) == nil {
+                if let m = firstMatch(timePattern, in: line, excluding: dateText.isEmpty ? nil : dateText) { t = m; break }
+            }
+        }
+        if let t, let h = Int(t[1]), let mi = Int(t[2]) {
             hour = h; minute = mi
         }
 

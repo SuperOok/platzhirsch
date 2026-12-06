@@ -1,0 +1,69 @@
+import Foundation
+import UserNotifications
+import Observation
+
+/// Erinnerung nach einem geplanten Kinobesuch: etwa zweieinhalb Stunden nach Beginn
+/// fragt eine Mitteilung nach der Bewertung von Film, Platz, Saal und Kino.
+enum VisitReminder {
+    /// Abstand zwischen Vorstellungsbeginn und Erinnerung (Werbung + Film).
+    static let delay: TimeInterval = 150 * 60
+
+    static func reminderDate(for visit: Visit) -> Date {
+        visit.date.addingTimeInterval(delay)
+    }
+
+    /// Ob der Film vorbei ist und die Bewertung ansteht.
+    static func isDue(_ visit: Visit, now: Date = .now) -> Bool {
+        visit.planned && reminderDate(for: visit) <= now
+    }
+
+    @MainActor
+    static func schedule(_ visit: Visit) async {
+        cancel(visit)
+        guard visit.planned else { return }
+        let fireDate = reminderDate(for: visit)
+        guard fireDate > .now else { return }
+
+        let center = UNUserNotificationCenter.current()
+        let granted = (try? await center.requestAuthorization(options: [.alert, .sound, .badge])) ?? false
+        guard granted else { return }
+
+        if visit.reminderID.isEmpty { visit.reminderID = UUID().uuidString }
+        let content = UNMutableNotificationContent()
+        content.title = visit.movieTitle.isEmpty ? "Wie war der Kinobesuch?" : "Wie war „\(visit.movieTitle)“?"
+        content.body = ["Jetzt Film, Platz und Saal bewerten", visit.cinema.map { "– \($0.name)" }]
+            .compactMap { $0 }.joined(separator: " ")
+        content.sound = .default
+        content.userInfo = ["visit": visit.reminderID]
+
+        let comps = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: fireDate)
+        let request = UNNotificationRequest(identifier: visit.reminderID, content: content,
+                                            trigger: UNCalendarNotificationTrigger(dateMatching: comps, repeats: false))
+        try? await center.add(request)
+    }
+
+    static func cancel(_ visit: Visit) {
+        guard !visit.reminderID.isEmpty else { return }
+        UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [visit.reminderID])
+        UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [visit.reminderID])
+    }
+}
+
+/// Merkt sich, welcher Besuch nach Antippen einer Erinnerung bewertet werden soll.
+@MainActor
+@Observable
+final class ReminderRouter: NSObject, UNUserNotificationCenterDelegate {
+    static let shared = ReminderRouter()
+    var pendingVisitID: String?
+
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
+                                            didReceive response: UNNotificationResponse) async {
+        let id = response.notification.request.content.userInfo["visit"] as? String
+        await MainActor.run { self.pendingVisitID = id }
+    }
+
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
+                                            willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
+        [.banner, .sound]
+    }
+}

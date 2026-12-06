@@ -130,15 +130,25 @@ struct CinemaListView: View {
     @State private var deleting: Cinema?
     @Query private var visits: [Visit]
 
-    private var visitCount: Int { visits.filter { !$0.byBuddy }.count }
+    private var visitCount: Int { visits.filter { !$0.byBuddy && !$0.planned }.count }
+    private var plannedVisits: [Visit] { visits.filter(\.planned).sorted { $0.date < $1.date } }
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 LazyVStack(spacing: 16) {
                     if !cinemas.isEmpty {
+                        sectionHeading("Die besten Kinoplätze")
                         collectionCard(.favorites)
                         collectionCard(.bookmarks)
+                        sectionHeading("Kinobesuche")
+                            .padding(.top, 8)
+                        if !plannedVisits.isEmpty {
+                            NavigationLink(value: PlannedVisitsRoute()) {
+                                PlannedVisitsTicket(visits: plannedVisits)
+                            }
+                            .buttonStyle(.plain)
+                        }
                         NavigationLink(value: VisitsRoute()) {
                             VisitsTicket(count: visitCount)
                         }
@@ -205,11 +215,12 @@ struct CinemaListView: View {
                     }
                 }
             }
-            .navigationTitle("Platzhirsch")
+            .navigationTitle("Kino Platzhirsch")
             .navigationDestination(for: Cinema.self) { CinemaDetailView(cinema: $0) }
             .navigationDestination(for: Hall.self) { HallDetailView(hall: $0) }
             .navigationDestination(for: SeatCollection.self) { SeatCollectionView(collection: $0) }
             .navigationDestination(for: VisitsRoute.self) { _ in VisitsView() }
+            .navigationDestination(for: PlannedVisitsRoute.self) { _ in PlannedVisitsView() }
             .navigationDestination(for: MapRoute.self) { _ in CinemaMapView() }
             .navigationDestination(for: Visit.self) { VisitDetailView(visit: $0) }
             .toolbar {
@@ -234,7 +245,7 @@ struct CinemaListView: View {
                     .accessibilityLabel("Kino-Buddy")
                 }
                 ToolbarItem(placement: .primaryAction) {
-                    Button("Kinobesuch bewerten", systemImage: "ticket") { capturingVisit = true }
+                    Button("Ticket erfassen", systemImage: "ticket") { capturingVisit = true }
                 }
                 ToolbarSpacer(.fixed, placement: .primaryAction)
                 ToolbarItem(placement: .primaryAction) {
@@ -257,6 +268,13 @@ struct CinemaListView: View {
         }
     }
 
+    private func sectionHeading(_ title: String) -> some View {
+        Text(title)
+            .font(.system(.title3, design: .serif).bold())
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityAddTraits(.isHeader)
+    }
+
     private func collectionCard(_ collection: SeatCollection) -> some View {
         let count = cinemas.flatMap(\.halls).map { collection.positions(in: $0).count }.reduce(0, +)
         return NavigationLink(value: collection) {
@@ -267,6 +285,63 @@ struct CinemaListView: View {
 }
 
 struct VisitsRoute: Hashable {}
+
+/// Karte „Geplante Kinobesuche“: nächster Termin groß, offene Bewertungen markiert.
+struct PlannedVisitsTicket: View {
+    let visits: [Visit]
+    private let stub: CGFloat = 92
+
+    var body: some View {
+        let due = visits.filter { VisitReminder.isDue($0) }
+        let next = visits.first { !VisitReminder.isDue($0) } ?? visits.first
+        HStack(spacing: 0) {
+            HStack(spacing: 14) {
+                ZStack(alignment: .topTrailing) {
+                    Image(systemName: "calendar")
+                        .font(.system(size: 34))
+                        .foregroundStyle(.white.opacity(0.85))
+                    Image(systemName: "popcorn.fill")
+                        .font(.system(size: 18))
+                        .foregroundStyle(Theme.gold)
+                        .offset(x: 10, y: -8)
+                }
+                .frame(width: 70)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Geplante Kinobesuche")
+                        .font(.system(.headline, design: .serif).bold())
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
+                    if !due.isEmpty {
+                        Label(due.count == 1 ? "1 Bewertung offen" : "\(due.count) Bewertungen offen", systemImage: "star.bubble")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(Theme.gold)
+                    } else if let next {
+                        Text([next.movieTitle.isEmpty ? nil : next.movieTitle, next.cinema?.name].compactMap { $0 }.joined(separator: " · "))
+                            .font(.caption)
+                            .foregroundStyle(.white.opacity(0.8))
+                            .lineLimit(1)
+                        Text(next.date.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).hour().minute()))
+                            .font(.caption)
+                            .foregroundStyle(.white.opacity(0.6))
+                    }
+                }
+            }
+            .padding(.leading, 16)
+            .padding(.trailing, 12)
+            .padding(.vertical, 14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            TicketStub(value: "\(visits.count)", caption: "GEPLANT")
+                .frame(width: stub)
+        }
+        .frame(minHeight: 92)
+        .ticket(stub: stub) {
+            LinearGradient(colors: [Color(red: 0.36, green: 0.13, blue: 0.42), Color(red: 0.1, green: 0.03, blue: 0.14)],
+                           startPoint: .topLeading, endPoint: .bottomTrailing)
+        }
+    }
+}
 
 /// Karte „Kinobesuche“ auf der Startseite: Filmstreifen-Motiv, Anzahl im Abschnitt.
 struct VisitsTicket: View {
@@ -289,10 +364,10 @@ struct VisitsTicket: View {
                 }
                 .frame(width: 86)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("Kinobesuche")
+                    Text("Gesehene Filme")
                         .font(.system(.headline, design: .serif).bold())
                         .foregroundStyle(.white)
-                    Text(count == 0 ? "Ticket fotografieren, Film und Platz festhalten" : "Gesehene Filme und Statistik")
+                    Text(count == 0 ? "Ticket fotografieren, Film und Platz festhalten" : "Alle Besuche mit Statistik")
                         .font(.caption)
                         .foregroundStyle(.white.opacity(0.7))
                         .lineLimit(2)
