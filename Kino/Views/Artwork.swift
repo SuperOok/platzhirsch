@@ -174,37 +174,62 @@ struct VelvetBackdrop: View {
     }
 }
 
-/// Filmrolle: Scheibe mit fünf Aussparungen und Nabe.
-nonisolated struct FilmReelShape: Shape {
+/// Filmrolle, von der unten ein Filmstreifen nach rechts abrollt; oben rechts bleibt Platz.
+nonisolated struct UnrollingReelShape: Shape {
     func path(in rect: CGRect) -> Path {
-        let r = min(rect.width, rect.height) / 2
-        let c = CGPoint(x: rect.midX, y: rect.midY)
-        func circle(_ center: CGPoint, _ radius: CGFloat) -> Path {
-            Path(ellipseIn: CGRect(x: center.x - radius, y: center.y - radius, width: 2 * radius, height: 2 * radius))
+        let k = min(rect.width, rect.height) / 24
+        let ox = rect.midX - 12 * k, oy = rect.midY - 12 * k
+        func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: ox + x * k, y: oy + y * k) }
+        func circle(_ cx: CGFloat, _ cy: CGFloat, _ r: CGFloat) -> Path {
+            Path(ellipseIn: CGRect(x: ox + (cx - r) * k, y: oy + (cy - r) * k, width: 2 * r * k, height: 2 * r * k))
         }
-        var holes = circle(c, r * 0.14)
-        for i in 0..<5 {
+
+        // Spule
+        let cx: CGFloat = 8.5, cy: CGFloat = 9, r: CGFloat = 7.5
+        var solid = circle(cx, cy, r)
+
+        // Filmstreifen: wickelt sich unten von der Spule ab und läuft leicht abfallend nach rechts.
+        var strip = Path()
+        strip.move(to: pt(8.5, 16.5))
+        strip.addLine(to: pt(20.0, 17.3))
+        strip.addQuadCurve(to: pt(23.4, 21.0), control: pt(23.2, 17.8))
+        strip.addLine(to: pt(22.6, 22.6))
+        strip.addQuadCurve(to: pt(19.6, 21.2), control: pt(21.6, 21.3))
+        strip.addLine(to: pt(8.5, 20.4))
+        strip.addQuadCurve(to: pt(1.4, 12.5), control: pt(2.2, 19.6))
+        strip.addLine(to: pt(4.0, 12.0))
+        strip.closeSubpath()
+        solid = solid.union(strip)
+
+        var holes = Path()
+        holes.addPath(circle(cx, cy, 1.1))                      // Nabe
+        for i in 0..<5 {                                         // Aussparungen
             let a = Double(i) * 2 * .pi / 5 - .pi / 2
-            holes.addPath(circle(CGPoint(x: c.x + r * 0.57 * cos(a), y: c.y + r * 0.57 * sin(a)), r * 0.23))
+            holes.addPath(circle(cx + 4.3 * cos(a), cy + 4.3 * sin(a), 1.75))
         }
-        return circle(c, r).subtracting(holes)
+        for i in 0..<4 {                                         // Perforation des Streifens
+            let x = 10.6 + CGFloat(i) * 2.5
+            let t = (x - 8.5) / 11.5
+            let top = 16.5 + 0.8 * t
+            holes.addPath(Path(roundedRect: CGRect(x: ox + x * k, y: oy + (top + 1.4) * k, width: 1.2 * k, height: 1.1 * k),
+                               cornerRadius: 0.25 * k))
+        }
+        return solid.subtracting(holes)
     }
 }
 
-/// Filmrolle mit Plus oben rechts – Symbol für „Kino hinzufügen“.
+/// Abrollende Filmrolle mit Plus oben rechts – Symbol für „Kino hinzufügen“.
 struct ReelPlusIcon: View {
     var size: CGFloat = 28
 
     var body: some View {
-        ZStack(alignment: .bottomLeading) {
-            FilmReelShape()
-                .frame(width: size * 0.82, height: size * 0.82)
-            Image(systemName: "plus")
-                .font(.system(size: size * 0.38, weight: .heavy))
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
-                .offset(x: size * 0.1, y: -size * 0.06)
-        }
-        .frame(width: size, height: size)
-        .foregroundStyle(Theme.gold)
+        UnrollingReelShape()
+            .frame(width: size, height: size)
+            .overlay(alignment: .topTrailing) {
+                Image(systemName: "plus")
+                    .font(.system(size: size * 0.4, weight: .heavy))
+                    .offset(x: size * 0.04, y: size * 0.02)
+            }
+            .foregroundStyle(Theme.gold)
     }
 }
