@@ -104,34 +104,67 @@ struct CameraPicker: UIViewControllerRepresentable {
 
 struct PhotoItem: Identifiable {
     let id = UUID()
-    let data: Data
+    /// Alle Bilder, zwischen denen in der Vollansicht gewischt werden kann.
+    let photos: [Data]
+    /// Index des zuerst gezeigten Bildes.
+    var index = 0
+
+    init(data: Data) { photos = [data] }
+    init(photos: [Data], index: Int) {
+        self.photos = photos
+        self.index = min(max(0, index), max(0, photos.count - 1))
+    }
 }
 
-/// Vollbildansicht eines Fotos mit Zoom per Pinch.
+/// Vollbildansicht von Fotos: Wischen zum nächsten Bild, Zoom per Pinch.
 struct PhotoViewer: View {
-    let data: Data
+    let photos: [Data]
+    @State private var index: Int
     @Environment(\.dismiss) private var dismiss
-    @State private var zoom: CGFloat = 1
+
+    init(data: Data) { self.init(item: PhotoItem(data: data)) }
+    init(item: PhotoItem) {
+        photos = item.photos
+        _index = State(initialValue: item.index)
+    }
 
     var body: some View {
         NavigationStack {
-            ZStack {
-                Color.black.ignoresSafeArea()
-                if let image = UIImage(data: data) {
-                    Image(uiImage: image)
-                        .resizable()
-                        .scaledToFit()
-                        .scaleEffect(zoom)
-                        .gesture(MagnifyGesture()
-                            .onChanged { zoom = max(1, $0.magnification) }
-                            .onEnded { _ in withAnimation { zoom = 1 } })
+            TabView(selection: $index) {
+                ForEach(photos.indices, id: \.self) { i in
+                    ZoomablePhoto(data: photos[i]).tag(i)
                 }
             }
+            .tabViewStyle(.page(indexDisplayMode: photos.count > 1 ? .automatic : .never))
+            .background(Color.black.ignoresSafeArea())
+            .ignoresSafeArea(edges: .bottom)
+            .navigationTitle(photos.count > 1 ? "\(index + 1) von \(photos.count)" : "")
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Fertig") { dismiss() }
                 }
             }
+        }
+        .environment(\.colorScheme, .dark)
+    }
+}
+
+/// Einzelnes Foto, per Pinch vergrößerbar.
+private struct ZoomablePhoto: View {
+    let data: Data
+    @State private var zoom: CGFloat = 1
+
+    var body: some View {
+        if let image = UIImage(data: data) {
+            Image(uiImage: image)
+                .resizable()
+                .scaledToFit()
+                .scaleEffect(zoom)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .gesture(MagnifyGesture()
+                    .onChanged { zoom = max(1, $0.magnification) }
+                    .onEnded { _ in withAnimation { zoom = 1 } })
         }
     }
 }

@@ -18,21 +18,6 @@ struct HallDetailView: View {
         let favorite = hall.favoriteSeat
 
         List {
-            if let data = hall.photoData, let image = UIImage(data: data) {
-                Section {
-                    Button { showingGallery = true } label: {
-                        Image(uiImage: image)
-                            .resizable()
-                            .scaledToFill()
-                            .frame(height: 180)
-                            .frame(maxWidth: .infinity)
-                            .clipped()
-                    }
-                    .buttonStyle(.plain)
-                    .listRowInsets(EdgeInsets())
-                }
-            }
-
             Section {
                 VStack(spacing: 12) {
                     SeatMapView(layout: layout, ratings: hall.ratingsByPosition, bookmarks: Set(hall.bookmarks),
@@ -160,6 +145,21 @@ struct HallDetailView: View {
             if !hall.notes.isEmpty {
                 Section("Notizen") { Text(hall.notes) }
             }
+
+            if let data = hall.photoData, let image = UIImage(data: data) {
+                Section {
+                    Button { showingGallery = true } label: {
+                        Image(uiImage: image)
+                            .resizable()
+                            .scaledToFill()
+                            .frame(height: 180)
+                            .frame(maxWidth: .infinity)
+                            .clipped()
+                    }
+                    .buttonStyle(.plain)
+                    .listRowInsets(EdgeInsets())
+                }
+            }
         }
         .scrollContentBackground(.hidden)
         .background(VelvetBackdrop())
@@ -170,22 +170,20 @@ struct HallDetailView: View {
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Button { showingGallery = true } label: {
-                    Image(systemName: "camera")
-                        .overlay(alignment: .topTrailing) {
-                            if photoCount > 0 {
-                                Text("\(photoCount)")
-                                    .font(.system(size: 10, weight: .bold))
-                                    .foregroundStyle(Theme.velvetDark)
-                                    .padding(.horizontal, 4)
-                                    .background(Capsule().fill(Theme.gold))
-                                    .offset(x: 9, y: -7)
-                            }
+                    HStack(spacing: 4) {
+                        Image(systemName: "camera")
+                        if photoCount > 0 {
+                            Text("\(photoCount)")
+                                .font(.footnote.monospacedDigit())
+                                .foregroundStyle(.secondary)
                         }
+                    }
                 }
                 .accessibilityLabel("Fotos, \(photoCount)")
             }
+            ToolbarSpacer(.fixed, placement: .primaryAction)
             ToolbarItem(placement: .primaryAction) {
-                Button("Bearbeiten") { showingEdit = true }
+                Button("Bearbeiten", systemImage: "pencil") { showingEdit = true }
             }
         }
         .sheet(isPresented: $showingGallery) { HallGalleryView(hall: hall) }
@@ -257,7 +255,7 @@ struct HallEditView: View {
                 }
 
                 SeatPhotoSection(photoData: $photoData,
-                                 footer: "Foto vom Saal – erscheint oben in der Saalansicht. Platzfotos gehören zum jeweiligen Platz.")
+                                 footer: "Foto vom Saal – erscheint unten in der Saalansicht. Platzfotos gehören zum jeweiligen Platz.")
 
                 Section("Notizen") {
                     TextField("Leinwandgröße, Steigung, Sound …", text: $notes, axis: .vertical)
@@ -288,7 +286,7 @@ struct HallEditView: View {
                 guard let item else { return }
                 Task { await importScreenshot(item) }
             }
-            .fullScreenCover(item: $viewingPlan) { PhotoViewer(data: $0.data) }
+            .fullScreenCover(item: $viewingPlan) { PhotoViewer(item: $0) }
         }
     }
 

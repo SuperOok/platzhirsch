@@ -450,6 +450,6 @@ struct SeatCollectionView: View {
         .scrollContentBackground(.hidden)
         .background(VelvetBackdrop())
         .navigationTitle(collection.title)
-        .sheet(item: $selected) { SeatDetailView(hall: $0.hall, position: $0.position) }
+        .sheet(item: $selected) { SeatDetailView(hall: $0.hall, position: $0.position, showsLocation: true) }
     }
 }

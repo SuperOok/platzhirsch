@@ -245,8 +245,14 @@ nonisolated enum SeatPlanDetector {
             groupOf[i] = groupMeans.count
         }
         groupMeans.append(sum / Double(count))
-        let first = groupMeans[0]
-        let indexOfGroup = groupMeans.map { Int((($0 - first) / pitch).rounded()) }
+        // Index schrittweise aus dem Abstand zur jeweils vorigen Gruppe ableiten. Ein globales
+        // Runden auf (Position − Anfang) / Abstand driftet bei ungleichmäßigen Sitzabständen,
+        // sodass zwei Sitze in derselben Zelle landen und anderswo Lücken entstehen.
+        var indexOfGroup = [0]
+        for k in groupMeans.indices.dropFirst() {
+            let steps = max(1, Int(((groupMeans[k] - groupMeans[k - 1]) / pitch).rounded()))
+            indexOfGroup.append(indexOfGroup[k - 1] + steps)
+        }
         return groupOf.map { indexOfGroup[$0] }
     }
 

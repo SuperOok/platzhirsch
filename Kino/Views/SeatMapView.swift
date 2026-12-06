@@ -17,11 +17,13 @@ struct SeatMapView: View {
     private let spacing: CGFloat = 4
     private let labelWidth: CGFloat = 22
 
-    /// Sitzgröße passt sich der Breite an (max. 26 pt); erst unter 14 pt wird horizontal gescrollt.
+    /// Sitzgröße passt sich der Breite an (max. 26 pt); erst unter der Mindestgröße wird horizontal gescrollt.
+    /// Beim Bearbeiten bleiben die Zellen fingergroß (24 pt), notfalls mit Scrollen.
     private var cellWidth: CGFloat {
+        let minimum: CGFloat = isEditing ? 24 : 14
         guard availableWidth > 0, layout.columns > 0 else { return 26 }
         let fixed = 2 * labelWidth + 8 + spacing * CGFloat(layout.columns + 1)
-        return min(26, max(14, (availableWidth - fixed) / CGFloat(layout.columns)))
+        return min(26, max(minimum, (availableWidth - fixed) / CGFloat(layout.columns)))
     }
 
     private var cellHeight: CGFloat { cellWidth * 0.92 }
@@ -39,12 +41,16 @@ struct SeatMapView: View {
             screen
                 .padding(.bottom, 10)
             ForEach(0..<layout.rows, id: \.self) { row in
-                HStack(spacing: spacing) {
-                    rowLabel(row)
-                    ForEach(0..<layout.columns, id: \.self) { column in
-                        cell(SeatPosition(row: row, column: column))
+                if isEditing {
+                    editRow(row)
+                } else {
+                    HStack(spacing: spacing) {
+                        rowLabel(row)
+                        ForEach(0..<layout.columns, id: \.self) { column in
+                            cell(SeatPosition(row: row, column: column))
+                        }
+                        rowLabel(row)
                     }
-                    rowLabel(row)
                 }
             }
         }
@@ -66,6 +72,44 @@ struct SeatMapView: View {
         }
     }
 
+    /// Reihe im Editiermodus: Ein Tipp wird der nächstgelegenen Zelle zugeordnet, auch wenn er
+    /// in den Zwischenraum fällt. So trifft man die gemeinte Zelle statt keine oder die Nachbarzelle.
+    private func editRow(_ row: Int) -> some View {
+        HStack(spacing: spacing) {
+            rowLabel(row)
+            ForEach(0..<layout.columns, id: \.self) { column in
+                editCell(SeatPosition(row: row, column: column))
+            }
+            rowLabel(row)
+        }
+        .padding(.vertical, spacing / 2)
+        .contentShape(Rectangle())
+        .onTapGesture { location in
+            let x = location.x - labelWidth - spacing / 2
+            let column = Int((x / (cellWidth + spacing)).rounded(.down))
+            guard (0..<layout.columns).contains(column) else { return }
+            onTap(SeatPosition(row: row, column: column))
+        }
+        .padding(.vertical, -spacing / 2)
+    }
+
+    private func editCell(_ p: SeatPosition) -> some View {
+        let isSeat = layout.isSeat(p)
+        return RoundedRectangle(cornerRadius: 5)
+            .fill(isSeat ? Color.accentColor : Color.clear)
+            .overlay {
+                if !isSeat {
+                    RoundedRectangle(cornerRadius: 5)
+                        .strokeBorder(.secondary.opacity(0.4), style: StrokeStyle(lineWidth: 1, dash: [3]))
+                }
+            }
+            .frame(width: cellWidth, height: cellHeight)
+            .accessibilityElement()
+            .accessibilityLabel(isSeat ? layout.label(p) : "Lücke")
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { onTap(p) }
+    }
+
     private func rowLabel(_ row: Int) -> some View {
         Text(layout.rowLabel(row))
             .font(.caption2.monospacedDigit())
@@ -76,21 +120,7 @@ struct SeatMapView: View {
     @ViewBuilder
     private func cell(_ p: SeatPosition) -> some View {
         let isSeat = layout.isSeat(p)
-        if isEditing {
-            Button { onTap(p) } label: {
-                RoundedRectangle(cornerRadius: 5)
-                    .fill(isSeat ? Color.accentColor : Color.clear)
-                    .overlay {
-                        if !isSeat {
-                            RoundedRectangle(cornerRadius: 5)
-                                .strokeBorder(.secondary.opacity(0.4), style: StrokeStyle(lineWidth: 1, dash: [3]))
-                        }
-                    }
-                    .frame(width: cellWidth, height: cellHeight)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(isSeat ? layout.label(p) : "Lücke")
-        } else if isSeat {
+        if isSeat {
             let score = ratings[p]?.average(for: criterion)
             let isSelected = p == selected
             let isBookmarked = bookmarks.contains(p)
@@ -114,11 +144,10 @@ struct SeatMapView: View {
                                 .offset(y: -cellHeight * 0.08)
                         }
                         if isSelected {
-                            SeatShape().stroke(Color.primary, lineWidth: 2.5)
-                            Image(systemName: "checkmark")
-                                .font(.caption2.bold())
-                                .foregroundStyle(.white)
-                                .shadow(radius: 1)
+                            SeatShape()
+                                .stroke(Theme.gold, lineWidth: 2.5)
+                                .shadow(color: Theme.gold, radius: 4)
+                                .shadow(color: Theme.gold.opacity(0.8), radius: 8)
                         }
                     }
                     .frame(width: cellWidth, height: cellHeight)

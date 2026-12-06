@@ -125,9 +125,9 @@ struct CinemaDetailView: View {
         .scrollContentBackground(.hidden)
         .background(VelvetBackdrop())
         .navigationTitle(cinema.name)
-        .fullScreenCover(item: $viewingPhoto) { PhotoViewer(data: $0.data) }
+        .fullScreenCover(item: $viewingPhoto) { PhotoViewer(item: $0) }
         .toolbar {
-            Button("Bearbeiten") { showingEdit = true }
+            Button("Bearbeiten", systemImage: "pencil") { showingEdit = true }
         }
         .sheet(isPresented: $showingEdit) { CinemaEditView(cinema: cinema) }
         .sheet(isPresented: $showingAddHall) { HallEditView(cinema: cinema, hall: nil) }

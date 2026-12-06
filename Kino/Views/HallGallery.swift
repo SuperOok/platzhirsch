@@ -39,8 +39,9 @@ struct HallGalleryView: View {
         NavigationStack {
             ScrollView {
                 LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
-                    ForEach(entries) { entry in
-                        Button { viewing = PhotoItem(data: entry.data) } label: {
+                    let all = entries
+                    ForEach(Array(all.enumerated()), id: \.element.id) { index, entry in
+                        Button { viewing = PhotoItem(photos: all.map(\.data), index: index) } label: {
                             tile(entry)
                         }
                         .buttonStyle(.plain)
@@ -86,7 +87,7 @@ struct HallGalleryView: View {
             .fullScreenCover(isPresented: $showingCamera) {
                 CameraPicker { add($0) }.ignoresSafeArea()
             }
-            .fullScreenCover(item: $viewing) { PhotoViewer(data: $0.data) }
+            .fullScreenCover(item: $viewing) { PhotoViewer(item: $0) }
         }
     }
 
@@ -98,9 +99,11 @@ struct HallGalleryView: View {
                     Image(uiImage: image)
                         .resizable()
                         .scaledToFill()
+                        .allowsHitTesting(false)
                 }
             }
             .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
             .overlay(alignment: .bottomLeading) {
                 if let caption = entry.caption {
                     Text(caption.uppercased())

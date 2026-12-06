@@ -5,6 +5,8 @@ struct SeatDetailView: View {
     @Environment(\.dismiss) private var dismiss
     @Bindable var hall: Hall
     let position: SeatPosition
+    /// Zeigt oben einen kleinen Saalplan mit der Lage des Platzes (z. B. aus den Übersichten).
+    var showsLocation = false
 
     @State private var editing = false
     @State private var viewing: PhotoItem?
@@ -16,6 +18,24 @@ struct SeatDetailView: View {
 
         NavigationStack {
             List {
+                if showsLocation {
+                    Section {
+                        SeatMapView(layout: hall.layout, ratings: hall.ratingsByPosition,
+                                    bookmarks: Set(hall.bookmarks), favorite: hall.favoriteSeat,
+                                    selected: position) { _ in }
+                            .allowsHitTesting(false)
+                            .frame(maxWidth: .infinity)
+                            .listRowInsets(EdgeInsets(top: 8, leading: 4, bottom: 8, trailing: 4))
+                            .listRowBackground(
+                                LinearGradient(colors: [Theme.velvet, Theme.velvetDark], startPoint: .top, endPoint: .bottom)
+                            )
+                            .environment(\.colorScheme, .dark)
+                            .accessibilityLabel("Lage im Saal: \(hall.layout.label(position))")
+                    } header: {
+                        Text("Lage im Saal")
+                    }
+                }
+
                 if let data = rating?.photoData, let image = UIImage(data: data) {
                     Section {
                         Button { viewing = PhotoItem(data: data) } label: {
@@ -83,7 +103,7 @@ struct SeatDetailView: View {
                     Button("Fertig") { dismiss() }
                 }
             }
-            .fullScreenCover(item: $viewing) { PhotoViewer(data: $0.data) }
+            .fullScreenCover(item: $viewing) { PhotoViewer(item: $0) }
             .sheet(isPresented: $editing) {
                 SeatRatingEditView(hall: hall, position: position, rating: rating)
             }
