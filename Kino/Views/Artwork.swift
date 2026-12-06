@@ -173,3 +173,38 @@ struct VelvetBackdrop: View {
         .ignoresSafeArea()
     }
 }
+
+/// Filmrolle: Scheibe mit fünf Aussparungen und Nabe.
+nonisolated struct FilmReelShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        let r = min(rect.width, rect.height) / 2
+        let c = CGPoint(x: rect.midX, y: rect.midY)
+        func circle(_ center: CGPoint, _ radius: CGFloat) -> Path {
+            Path(ellipseIn: CGRect(x: center.x - radius, y: center.y - radius, width: 2 * radius, height: 2 * radius))
+        }
+        var holes = circle(c, r * 0.14)
+        for i in 0..<5 {
+            let a = Double(i) * 2 * .pi / 5 - .pi / 2
+            holes.addPath(circle(CGPoint(x: c.x + r * 0.57 * cos(a), y: c.y + r * 0.57 * sin(a)), r * 0.23))
+        }
+        return circle(c, r).subtracting(holes)
+    }
+}
+
+/// Filmrolle mit Plus oben rechts – Symbol für „Kino hinzufügen“.
+struct ReelPlusIcon: View {
+    var size: CGFloat = 28
+
+    var body: some View {
+        ZStack(alignment: .bottomLeading) {
+            FilmReelShape()
+                .frame(width: size * 0.82, height: size * 0.82)
+            Image(systemName: "plus")
+                .font(.system(size: size * 0.38, weight: .heavy))
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                .offset(x: size * 0.1, y: -size * 0.06)
+        }
+        .frame(width: size, height: size)
+        .foregroundStyle(Theme.gold)
+    }
+}

@@ -11,6 +11,8 @@ final class Cinema {
     var createdAt: Date = Date.now
     /// Empfehlung für Snacks oder Getränke in diesem Kino.
     var snackTip: String = ""
+    /// Website des Kinos (Programm, Tickets).
+    var website: String = ""
     /// Eigenes Foto des Kinos (Fassade, Foyer …) – unabhängig von Platzfotos.
     @Attribute(.externalStorage) var photoData: Data?
 
@@ -40,6 +42,15 @@ final class Cinema {
         ratings.sorted { $0.date > $1.date }
             .map { $0.answer(for: feature) }
             .first { $0 != .unknown } ?? .unknown
+    }
+
+    /// Website als aufrufbare Adresse; ergänzt fehlendes „https://“.
+    var websiteURL: URL? {
+        let trimmed = website.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        let full = trimmed.contains("://") ? trimmed : "https://" + trimmed
+        guard let url = URL(string: full), url.host() != nil else { return nil }
+        return url
     }
 
     /// Die eine Kino-Bewertung (bei Altdaten die jüngste).
@@ -114,6 +125,9 @@ final class Hall {
     @Relationship(deleteRule: .cascade, inverse: \HallComment.hall)
     var comments: [HallComment] = []
 
+    @Relationship(deleteRule: .cascade, inverse: \HallPhoto.hall)
+    var photos: [HallPhoto] = []
+
     init(name: String, layout: HallLayout, notes: String = "") {
         self.name = name
         self.notes = notes
@@ -151,6 +165,18 @@ final class Hall {
     /// Lieblingsplatz: bestbewerteter Platz; bei Gleichstand der zuletzt bewertete.
     var favoriteSeat: SeatPosition? {
         rankedSeats(by: nil).first?.position
+    }
+}
+
+/// Weiteres Foto eines Saals (Leinwand, Bestuhlung, Eingang …).
+@Model
+final class HallPhoto {
+    @Attribute(.externalStorage) var data: Data?
+    var date: Date = Date.now
+    var hall: Hall?
+
+    init(data: Data) {
+        self.data = data
     }
 }
 

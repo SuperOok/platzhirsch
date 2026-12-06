@@ -108,6 +108,8 @@ struct RatingCard: View {
                     GoldStars(value: overall ?? 0, size: 16)
                     let rated = items.filter { $0.value > 0 }.count
                     Text(rated == 0 ? "OHNE STERNE" : "GESAMTNOTE")
+                        .lineLimit(1)
+                        .fixedSize()
                         .font(.caption2.weight(.semibold))
                         .tracking(1.5)
                         .foregroundStyle(.white.opacity(0.6))
@@ -234,7 +236,7 @@ nonisolated struct DoorShape: Shape {
     }
 }
 
-/// Saal als Foyertür: Einlass-Lampe, Nummernschild, Plakette mit der Note des Lieblingsplatzes.
+/// Saal als Foyertür: Einlass-Lampe, Nummernschild, Plakette mit der Gesamtnote der Saalbewertung.
 struct HallDoor: View {
     let hall: Hall
     private let size = CGSize(width: 100, height: 146)
@@ -285,10 +287,10 @@ struct HallDoor: View {
                     .frame(width: 4, height: 18)
                     .offset(x: size.width / 2 - 12, y: size.height * 0.1)
                 // Plakette
-                if let best = hall.rankedSeats(by: nil).first {
+                if let overall = hall.comment?.overall {
                     HStack(spacing: 3) {
                         Image(systemName: "star.fill").font(.system(size: 8))
-                        Text(best.average.scoreText).font(.caption2.bold().monospacedDigit())
+                        Text(overall.scoreText).font(.caption2.bold().monospacedDigit())
                     }
                     .foregroundStyle(Theme.gold)
                     .padding(.horizontal, 7)

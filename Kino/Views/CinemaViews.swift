@@ -95,8 +95,24 @@ struct CinemaDetailView: View {
                 }
             }
 
-            if !cinema.city.isEmpty || !cinema.notes.isEmpty {
+            if !cinema.city.isEmpty || !cinema.notes.isEmpty || cinema.websiteURL != nil {
                 Section {
+                    if let url = cinema.websiteURL {
+                        Link(destination: url) {
+                            HStack {
+                                Label {
+                                    Text(url.host() ?? url.absoluteString)
+                                } icon: {
+                                    Image(systemName: "globe").foregroundStyle(Theme.gold)
+                                }
+                                Spacer()
+                                Image(systemName: "arrow.up.right")
+                                    .font(.footnote.bold())
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        .tint(.primary)
+                    }
                     if !cinema.city.isEmpty {
                         LabeledContent("Ort", value: cinema.city)
                     }
@@ -216,6 +232,7 @@ struct CinemaEditView: View {
     @State private var city = ""
     @State private var notes = ""
     @State private var snackTip = ""
+    @State private var website = ""
     @State private var photoData: Data?
 
     var body: some View {
@@ -223,6 +240,11 @@ struct CinemaEditView: View {
             Form {
                 TextField("Name", text: $name)
                 TextField("Ort", text: $city)
+                TextField("Website, z. B. schauburg.de", text: $website)
+                    .keyboardType(.URL)
+                    .textContentType(.URL)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
                 Section {
                     TextField("z. B. Karamell-Popcorn, halb/halb", text: $snackTip, axis: .vertical)
                         .lineLimit(1...4)
@@ -253,6 +275,7 @@ struct CinemaEditView: View {
                     city = cinema.city
                     notes = cinema.notes
                     snackTip = cinema.snackTip
+                    website = cinema.website
                     photoData = cinema.photoData
                 }
             }
@@ -269,6 +292,7 @@ struct CinemaEditView: View {
         target.city = city
         target.notes = notes
         target.snackTip = snackTip.trimmingCharacters(in: .whitespacesAndNewlines)
+        target.website = website.trimmingCharacters(in: .whitespacesAndNewlines)
         if target.photoData != photoData { target.photoData = photoData }
         dismiss()
     }

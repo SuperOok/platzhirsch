@@ -71,10 +71,59 @@ enum SeatCollection: Hashable {
     }
 }
 
+enum CinemaSort: String, CaseIterable, Identifiable {
+    case rating, city, name
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .rating: "Nach Bewertung"
+        case .city: "Nach Stadt"
+        case .name: "Alphabetisch"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .rating: "star"
+        case .city: "mappin.and.ellipse"
+        case .name: "textformat"
+        }
+    }
+
+    /// Sortierte Kinos, gruppiert (nur bei Stadt mit Überschrift).
+    func groups(_ cinemas: [Cinema]) -> [(title: String?, cinemas: [Cinema])] {
+        let byName: (Cinema, Cinema) -> Bool = { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        switch self {
+        case .name:
+            return [(nil, cinemas.sorted(by: byName))]
+        case .rating:
+            return [(nil, cinemas.sorted { a, b in
+                switch (a.overall, b.overall) {
+                case let (x?, y?) where x != y: x > y
+                case (_?, nil): true
+                case (nil, _?): false
+                default: byName(a, b)
+                }
+            })]
+        case .city:
+            let grouped = Dictionary(grouping: cinemas) { $0.city.trimmingCharacters(in: .whitespaces) }
+            return grouped.keys
+                .sorted { a, b in
+                    if a.isEmpty != b.isEmpty { return !a.isEmpty }
+                    return a.localizedStandardCompare(b) == .orderedAscending
+                }
+                .map { (title: $0.isEmpty ? "Ohne Ort" : $0, cinemas: grouped[$0]!.sorted(by: byName)) }
+        }
+    }
+}
+
 struct CinemaListView: View {
     @Environment(\.modelContext) private var context
     @Query(sort: \Cinema.name) private var cinemas: [Cinema]
     @AppStorage("appearance") private var appearance: Appearance = .dark
+    @AppStorage("cinemaSort") private var sort: CinemaSort = .rating
     @State private var showingAdd = false
     @State private var deleting: Cinema?
 
@@ -85,12 +134,35 @@ struct CinemaListView: View {
                     if !cinemas.isEmpty {
                         collectionCard(.favorites)
                         collectionCard(.bookmarks)
-                        Text("Kinos")
-                            .font(.system(.title3, design: .serif).bold())
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.top, 8)
+                        HStack {
+                            Text("Kinos")
+                                .font(.system(.title3, design: .serif).bold())
+                            Spacer()
+                            Menu {
+                                Picker("Sortierung", selection: $sort) {
+                                    ForEach(CinemaSort.allCases) { Label($0.title, systemImage: $0.symbol).tag($0) }
+                                }
+                            } label: {
+                                Label(sort.title, systemImage: "arrow.up.arrow.down")
+                                    .font(.caption.weight(.semibold))
+                                    .padding(.horizontal, 11)
+                                    .padding(.vertical, 6)
+                                    .overlay(Capsule().strokeBorder(Theme.gold.opacity(0.5), lineWidth: 1))
+                                    .foregroundStyle(Theme.gold)
+                            }
+                        }
+                        .padding(.top, 8)
                     }
-                    ForEach(cinemas) { cinema in
+                    ForEach(Array(sort.groups(cinemas).enumerated()), id: \.offset) { _, group in
+                    if let title = group.title {
+                        Text(title.uppercased())
+                            .font(.caption.weight(.heavy))
+                            .tracking(2)
+                            .foregroundStyle(Theme.gold)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.top, 4)
+                    }
+                    ForEach(group.cinemas) { cinema in
                         NavigationLink(value: cinema) {
                             CinemaTicket(cinema: cinema)
                         }
@@ -98,6 +170,7 @@ struct CinemaListView: View {
                         .contextMenu {
                             Button("Kino löschen", systemImage: "trash", role: .destructive) { deleting = cinema }
                         }
+                    }
                     }
                 }
                 .padding(.horizontal)
@@ -136,7 +209,10 @@ struct CinemaListView: View {
                     }
                 }
                 ToolbarItem(placement: .primaryAction) {
-                    Button("Kino hinzufügen", systemImage: "plus") { showingAdd = true }
+                    Button { showingAdd = true } label: {
+                        ReelPlusIcon()
+                    }
+                    .accessibilityLabel("Kino hinzufügen")
                 }
             }
             .sheet(isPresented: $showingAdd) { CinemaEditView(cinema: nil) }
@@ -285,31 +361,75 @@ struct SeatCollectionView: View {
         List {
             ForEach(groups, id: \.0.persistentModelID) { cinema, items in
                 Section {
-                    ForEach(items) { item in
-                        Button { selected = item } label: {
-                            HStack(spacing: 12) {
-                                if collection == .favorites {
-                                    AntlerShape().fill(Theme.gold).frame(width: 24, height: 14)
-                                } else {
-                                    Image(systemName: "bookmark.fill").foregroundStyle(Theme.bookmark)
+                    if collection == .bookmarks {
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 14)], spacing: 14) {
+                            ForEach(items) { item in
+                                Button { selected = item } label: {
+                                    SeatTicketMini(layout: item.hall.layout, position: item.position,
+                                                   score: item.hall.rating(at: item.position)?.overall,
+                                                   caption: item.hall.name)
                                 }
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(item.hall.layout.label(item.position))
-                                    Text(item.hall.name)
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                }
-                                Spacer()
-                                if let overall = item.hall.rating(at: item.position)?.overall {
-                                    ScoreBadge(score: overall)
+                                .buttonStyle(.plain)
+                                .contextMenu {
+                                    Button("Vormerkung entfernen", systemImage: "bookmark.slash", role: .destructive) {
+                                        item.hall.setBookmarked(false, item.position)
+                                    }
                                 }
                             }
                         }
-                        .tint(.primary)
+                        .padding(.vertical, 6)
+                        .environment(\.colorScheme, .dark)
+                        .cardRow()
+                    } else {
+                        VStack(alignment: .leading, spacing: 16) {
+                            ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+                                let hall = item.hall
+                                let layout = hall.layout
+                                if index > 0 {
+                                    Rectangle().fill(Theme.gold.opacity(0.2)).frame(height: 1)
+                                }
+                                VStack(alignment: .leading, spacing: 8) {
+                                    Text(hall.name.uppercased())
+                                        .font(.caption.weight(.heavy))
+                                        .tracking(1.5)
+                                        .foregroundStyle(Theme.gold)
+                                    HStack(alignment: .bottom, spacing: 0) {
+                                        ForEach(hall.rankedSeats(by: nil).prefix(5)) { score in
+                                            let isFavorite = score.position == item.position
+                                            Button {
+                                                selected = BookmarkItem(hall: hall, position: score.position)
+                                            } label: {
+                                                SeatIcon(score: score.average,
+                                                         mark: isFavorite ? .antlers : .none,
+                                                         lines: ["Reihe \(layout.rowLabel(score.position.row))",
+                                                                 "Platz \(layout.seatNumber(score.position))"],
+                                                         highlight: isFavorite,
+                                                         accessibilityText: "\(hall.name), \(layout.label(score.position)), Note \(score.average.scoreText)"
+                                                            + (isFavorite ? ", Lieblingsplatz" : ""))
+                                            }
+                                            .buttonStyle(.plain)
+                                            .frame(maxWidth: .infinity)
+                                        }
+                                        ForEach(0..<max(0, 5 - hall.rankedSeats(by: nil).prefix(5).count), id: \.self) { _ in
+                                            Color.clear.frame(maxWidth: .infinity, maxHeight: 1)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        .padding(14)
+                        .background(
+                            LinearGradient(colors: [Theme.velvet, Theme.velvetDark],
+                                           startPoint: .topLeading, endPoint: .bottomTrailing),
+                            in: RoundedRectangle(cornerRadius: 22, style: .continuous)
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 22, style: .continuous)
+                                .strokeBorder(Theme.gold.opacity(0.3), lineWidth: 1)
+                        )
+                        .environment(\.colorScheme, .dark)
+                        .cardRow()
                     }
-                    .onDelete(perform: collection == .bookmarks ? { offsets in
-                        offsets.forEach { items[$0].hall.setBookmarked(false, items[$0].position) }
-                    } : nil)
                 } header: {
                     Text(cinema.city.isEmpty ? cinema.name : "\(cinema.name) · \(cinema.city)")
                 }

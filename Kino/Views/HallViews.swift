@@ -7,7 +7,7 @@ struct HallDetailView: View {
     @Bindable var hall: Hall
     @State private var showingHallRating = false
     @State private var showingHallDetails = false
-    @State private var viewingPlan: PhotoItem?
+    @State private var showingGallery = false
     @State private var criterion: Criterion?
     @State private var selectedSeat: SeatPosition?
     @State private var showingEdit = false
@@ -20,7 +20,7 @@ struct HallDetailView: View {
         List {
             if let data = hall.photoData, let image = UIImage(data: data) {
                 Section {
-                    Button { viewingPlan = PhotoItem(data: data) } label: {
+                    Button { showingGallery = true } label: {
                         Image(uiImage: image)
                             .resizable()
                             .scaledToFill()
@@ -34,7 +34,7 @@ struct HallDetailView: View {
             }
 
             Section {
-                VStack(spacing: 10) {
+                VStack(spacing: 12) {
                     SeatMapView(layout: layout, ratings: hall.ratingsByPosition, bookmarks: Set(hall.bookmarks),
                                 favorite: favorite, criterion: criterion) {
                         selectedSeat = $0
@@ -42,6 +42,14 @@ struct HallDetailView: View {
                     .frame(maxWidth: .infinity)
                     ScoreLegend()
                         .frame(maxWidth: .infinity)
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("EINFÄRBEN NACH")
+                            .font(.caption2.weight(.semibold))
+                            .tracking(1.5)
+                            .foregroundStyle(.white.opacity(0.55))
+                            .padding(.horizontal, 12)
+                        CriterionChips(criterion: $criterion)
+                    }
                 }
                 .padding(.vertical, 8)
                 .listRowInsets(EdgeInsets(top: 8, leading: 4, bottom: 12, trailing: 4))
@@ -49,33 +57,32 @@ struct HallDetailView: View {
                     LinearGradient(colors: [Theme.velvet, Theme.velvetDark], startPoint: .top, endPoint: .bottom)
                 )
                 .environment(\.colorScheme, .dark)
-                CriterionPicker(criterion: $criterion)
             } footer: {
                 Text("Platz antippen, um ihn zu bewerten oder zum Ausprobieren vorzumerken.")
             }
 
             if !hall.bookmarks.isEmpty {
                 Section {
-                    ForEach(hall.bookmarks) { position in
-                        Button { selectedSeat = position } label: {
-                            HStack {
-                                Label {
-                                    Text(layout.label(position))
-                                } icon: {
-                                    Image(systemName: "bookmark.fill").foregroundStyle(.blue)
+                    ScrollView(.horizontal) {
+                        HStack(spacing: 12) {
+                            ForEach(hall.bookmarks) { position in
+                                Button { selectedSeat = position } label: {
+                                    SeatTicketMini(layout: layout, position: position,
+                                                   score: hall.rating(at: position)?.overall)
                                 }
-                                Spacer()
-                                if let overall = hall.rating(at: position)?.overall {
-                                    ScoreBadge(score: overall)
+                                .buttonStyle(.plain)
+                                .contextMenu {
+                                    Button("Vormerkung entfernen", systemImage: "bookmark.slash", role: .destructive) {
+                                        hall.setBookmarked(false, position)
+                                    }
                                 }
                             }
                         }
-                        .tint(.primary)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 8)
                     }
-                    .onDelete { offsets in
-                        let marks = hall.bookmarks
-                        offsets.forEach { hall.setBookmarked(false, marks[$0]) }
-                    }
+                    .scrollIndicators(.hidden)
+                    .cardRow()
                 } header: {
                     Text("Vorgemerkt")
                 } footer: {
@@ -83,31 +90,47 @@ struct HallDetailView: View {
                 }
             }
 
-            Section("Beste Plätze") {
-                if ranked.isEmpty {
-                    Text("Noch keine Bewertungen in diesem Saal.")
-                        .foregroundStyle(.secondary)
-                }
-                ForEach(ranked.prefix(5)) { score in
-                    Button { selectedSeat = score.position } label: {
-                        HStack {
-                            if score.position == favorite {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(layout.label(score.position))
-                                    Text("Lieblingsplatz")
-                                        .font(.caption.weight(.semibold))
-                                        .foregroundStyle(Theme.gold)
+            Section {
+                Group {
+                    if ranked.isEmpty {
+                        Text("Noch keine Bewertungen in diesem Saal.")
+                            .foregroundStyle(.white.opacity(0.6))
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.vertical, 12)
+                    } else {
+                        HStack(alignment: .bottom, spacing: 0) {
+                            ForEach(ranked.prefix(5)) { score in
+                                Button { selectedSeat = score.position } label: {
+                                    SeatIcon(score: score.average,
+                                             mark: score.position == favorite ? .antlers : .none,
+                                             lines: ["Reihe \(layout.rowLabel(score.position.row))",
+                                                     "Platz \(layout.seatNumber(score.position))"],
+                                             highlight: score.position == favorite,
+                                             accessibilityText: layout.label(score.position)
+                                                + ", Note \(score.average.scoreText)"
+                                                + (score.position == favorite ? ", Lieblingsplatz" : ""))
                                 }
-                                AntlerShape().fill(Theme.gold).frame(width: 26, height: 15)
-                            } else {
-                                Text(layout.label(score.position))
+                                .buttonStyle(.plain)
+                                .frame(maxWidth: .infinity)
                             }
-                            Spacer()
-                            ScoreBadge(score: score.average)
                         }
+                        .padding(.vertical, 6)
                     }
-                    .tint(.primary)
                 }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 6)
+                .background(
+                    LinearGradient(colors: [Theme.velvet, Theme.velvetDark], startPoint: .topLeading, endPoint: .bottomTrailing),
+                    in: RoundedRectangle(cornerRadius: 22, style: .continuous)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 22, style: .continuous)
+                        .strokeBorder(Theme.gold.opacity(0.3), lineWidth: 1)
+                )
+                .environment(\.colorScheme, .dark)
+                .cardRow()
+            } header: {
+                Text(criterion.map { "Beste Plätze · \($0.title)" } ?? "Beste Plätze")
             }
 
             Section {
@@ -137,30 +160,35 @@ struct HallDetailView: View {
             if !hall.notes.isEmpty {
                 Section("Notizen") { Text(hall.notes) }
             }
-
-            if let data = hall.planImageData, let image = UIImage(data: data) {
-                Section("Saalplan-Vorlage") {
-                    Button { viewingPlan = PhotoItem(data: data) } label: {
-                        Image(uiImage: image)
-                            .resizable()
-                            .scaledToFit()
-                            .frame(maxWidth: .infinity)
-                            .clipShape(RoundedRectangle(cornerRadius: 8))
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
         }
         .scrollContentBackground(.hidden)
         .background(VelvetBackdrop())
-        .fullScreenCover(item: $viewingPlan) { PhotoViewer(data: $0.data) }
         .navigationTitle(hall.name)
         .sheet(isPresented: $showingHallRating) {
             HallCommentEditView(hall: hall, comment: hall.comment)
         }
         .toolbar {
-            Button("Bearbeiten") { showingEdit = true }
+            ToolbarItem(placement: .primaryAction) {
+                Button { showingGallery = true } label: {
+                    Image(systemName: "camera")
+                        .overlay(alignment: .topTrailing) {
+                            if photoCount > 0 {
+                                Text("\(photoCount)")
+                                    .font(.system(size: 10, weight: .bold))
+                                    .foregroundStyle(Theme.velvetDark)
+                                    .padding(.horizontal, 4)
+                                    .background(Capsule().fill(Theme.gold))
+                                    .offset(x: 9, y: -7)
+                            }
+                        }
+                }
+                .accessibilityLabel("Fotos, \(photoCount)")
+            }
+            ToolbarItem(placement: .primaryAction) {
+                Button("Bearbeiten") { showingEdit = true }
+            }
         }
+        .sheet(isPresented: $showingGallery) { HallGalleryView(hall: hall) }
         .sheet(item: $selectedSeat) { position in
             SeatDetailView(hall: hall, position: position)
         }
@@ -169,6 +197,10 @@ struct HallDetailView: View {
                 HallEditView(cinema: cinema, hall: hall)
             }
         }
+    }
+
+    private var photoCount: Int {
+        (hall.photoData == nil ? 0 : 1) + hall.photos.count + (hall.planImageData == nil ? 0 : 1)
     }
 }
 

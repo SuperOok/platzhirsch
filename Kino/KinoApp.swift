@@ -7,7 +7,7 @@ struct KinoApp: App {
         WindowGroup {
             ContentView()
         }
-        .modelContainer(for: [Cinema.self, Hall.self, SeatRating.self, HallComment.self, CinemaRating.self])
+        .modelContainer(for: [Cinema.self, Hall.self, SeatRating.self, HallComment.self, CinemaRating.self, HallPhoto.self])
     }
 }
 
