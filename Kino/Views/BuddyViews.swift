@@ -1,4 +1,5 @@
 import SwiftUI
+import CloudKit
 import SwiftData
 import UniformTypeIdentifiers
 
@@ -30,6 +31,11 @@ struct BuddyView: View {
     @State private var importing = false
     @State private var message: String?
     @State private var confirmingRemove = false
+    @State private var cloud = BuddyCloud.shared
+    @State private var share: CKShare?
+    @State private var preparingShare = false
+    @State private var shareError: String?
+    @State private var confirmingStop = false
 
     var body: some View {
         NavigationStack {
@@ -39,7 +45,7 @@ struct BuddyView: View {
                         BuddyIcon(size: 64)
                         Text("Gemeinsam bewerten")
                             .font(.system(.title3, design: .serif).bold())
-                        Text("Beide teilen ihr Kino-Paket, z. B. per AirDrop oder Nachricht. Die Bewertungen des Buddys erscheinen getrennt mit dem Geweih – die eigenen bleiben unverändert.")
+                        Text("Über iCloud gleichen beide ihre Kinos, Bewertungen und Besuche automatisch ab. Die Bewertungen des Buddys erscheinen getrennt mit dem Geweih – die eigenen bleiben unverändert.")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                             .multilineTextAlignment(.center)
@@ -53,6 +59,8 @@ struct BuddyView: View {
                     TextField("Name des Buddys", text: $buddyName)
                 }
 
+                cloudSection
+
                 Section {
                     if let packageURL {
                         ShareLink(item: packageURL) {
@@ -63,7 +71,7 @@ struct BuddyView: View {
                             .foregroundStyle(.secondary)
                     }
                 } header: {
-                    Text("Teilen")
+                    Text("Alternativ per Datei")
                 } footer: {
                     Text("Enthält Kinos, Säle mit Saalplan, eigene Bewertungen, Kinobesuche – keine Fotos. Besuche mit dem Buddy als Begleitung erscheinen bei ihm als eigene Besuche.")
                 }
@@ -96,6 +104,17 @@ struct BuddyView: View {
                     }
                 }
             }
+            .sheet(item: $share) { share in
+                CloudSharingView(share: share, container: cloud.cloudContainer) {
+                    Task { await cloud.sync(context: context) }
+                }
+                .ignoresSafeArea()
+            }
+            .confirmationDialog("Teilen über iCloud beenden?", isPresented: $confirmingStop, titleVisibility: .visible) {
+                Button("Beenden", role: .destructive) { Task { await cloud.stopSharing() } }
+            } message: {
+                Text("Der automatische Abgleich endet. Bereits eingelesene Daten des Buddys bleiben, bis sie entfernt werden.")
+            }
             .navigationTitle("Kino-Buddy")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -119,6 +138,77 @@ struct BuddyView: View {
             } message: {
                 Text("Bewertungen und Besuche des Buddys werden gelöscht. Kinos und Säle bleiben.")
             }
+        }
+    }
+
+    @ViewBuilder
+    private var cloudSection: some View {
+        Section {
+            if cloud.isConnected {
+                Label {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Verbunden über iCloud")
+                        Text(cloud.lastSync.map { "Zuletzt abgeglichen \($0.formatted(.relative(presentation: .named)))" } ?? "Noch nicht abgeglichen")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                } icon: {
+                    Image(systemName: "icloud.fill").foregroundStyle(Theme.gold)
+                }
+                Button {
+                    Task { await cloud.sync(context: context) }
+                } label: {
+                    HStack {
+                        Label("Jetzt abgleichen", systemImage: "arrow.triangle.2.circlepath")
+                        Spacer()
+                        if cloud.status == .syncing { ProgressView() }
+                    }
+                }
+                .disabled(cloud.status == .syncing)
+                if cloud.role == .owner {
+                    Button("Teilnehmer verwalten", systemImage: "person.crop.circle.badge.checkmark") { openShare() }
+                }
+                Button("Teilen beenden", systemImage: "icloud.slash", role: .destructive) { confirmingStop = true }
+            } else {
+                Button {
+                    openShare()
+                } label: {
+                    HStack {
+                        Label("\(buddyName.isEmpty ? "Buddy" : buddyName) über iCloud einladen", systemImage: "person.crop.circle.badge.plus")
+                        Spacer()
+                        if preparingShare { ProgressView() }
+                    }
+                }
+                .disabled(preparingShare)
+            }
+            if case .failed(let text) = cloud.status {
+                Label(text, systemImage: "exclamationmark.triangle").foregroundStyle(.orange).font(.footnote)
+            }
+            if let shareError {
+                Label(shareError, systemImage: "exclamationmark.triangle").foregroundStyle(.orange).font(.footnote)
+            }
+            if let summary = cloud.lastImportSummary {
+                Text("Zuletzt eingelesen: \(summary)").font(.footnote).foregroundStyle(.secondary)
+            }
+        } header: {
+            Text("iCloud")
+        } footer: {
+            Text(cloud.isConnected
+                 ? "Der Abgleich läuft beim Öffnen und Schließen der App. Beide brauchen dafür Internet und ein iCloud-Konto."
+                 : "Die Einladung kommt als Link, z. B. per Nachricht. Antippen öffnet Kino Platzhirsch und verbindet beide.")
+        }
+    }
+
+    private func openShare() {
+        preparingShare = true
+        shareError = nil
+        Task {
+            do {
+                share = try await cloud.prepareShare()
+            } catch {
+                shareError = error.localizedDescription
+            }
+            preparingShare = false
         }
     }
 
@@ -217,4 +307,8 @@ struct PerspectiveChips: View {
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
+}
+
+extension CKShare: @retroactive Identifiable {
+    public var id: CKRecord.ID { recordID }
 }

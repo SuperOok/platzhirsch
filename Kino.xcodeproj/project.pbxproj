@@ -179,11 +179,13 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = Config/Kino.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = 883Q6JKALF;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Config/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "Kino Platzhirsch";
 				INFOPLIST_KEY_NSCameraUsageDescription = "Die Kamera wird genutzt, um den Blick vom Sitzplatz festzuhalten und Kinotickets zu lesen.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
@@ -210,11 +212,13 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = Config/Kino.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = 883Q6JKALF;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Config/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "Kino Platzhirsch";
 				INFOPLIST_KEY_NSCameraUsageDescription = "Die Kamera wird genutzt, um den Blick vom Sitzplatz festzuhalten und Kinotickets zu lesen.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
