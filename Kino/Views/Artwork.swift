@@ -233,3 +233,54 @@ struct ReelPlusIcon: View {
             .foregroundStyle(Theme.gold)
     }
 }
+
+/// Klassische Filmspule: Scheibe mit fünf Aussparungen und Nabe.
+nonisolated struct FilmReelShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        let r = min(rect.width, rect.height) / 2
+        let c = CGPoint(x: rect.midX, y: rect.midY)
+        func circle(_ x: CGFloat, _ y: CGFloat, _ radius: CGFloat) -> Path {
+            Path(ellipseIn: CGRect(x: x - radius, y: y - radius, width: 2 * radius, height: 2 * radius))
+        }
+        var holes = circle(c.x, c.y, r * 0.14)
+        for i in 0..<5 {
+            let a = Double(i) * 2 * .pi / 5 - .pi / 2
+            holes.addPath(circle(c.x + r * 0.56 * cos(a), c.y + r * 0.56 * sin(a), r * 0.23))
+        }
+        return circle(c.x, c.y, r).subtracting(holes)
+    }
+}
+
+/// Symbol für „Gesehene Filme“: Filmspule, davor schräg eine goldene Eintrittskarte.
+struct SeenFilmsIllustration: View {
+    var size: CGFloat = 64
+
+    var body: some View {
+        ZStack {
+            FilmReelShape()
+                .fill(.white.opacity(0.85))
+                .frame(width: size * 0.72, height: size * 0.72)
+                .offset(x: size * 0.16, y: -size * 0.12)
+            ZStack {
+                TicketShape(stubWidth: size * 0.2, notch: size * 0.06, corner: size * 0.08)
+                    .fill(Theme.gold)
+                Path { p in
+                    let x = size * 0.78 - size * 0.2
+                    p.move(to: CGPoint(x: x, y: size * 0.07))
+                    p.addLine(to: CGPoint(x: x, y: size * 0.45 - size * 0.07))
+                }
+                .stroke(Theme.velvetDark.opacity(0.6), style: StrokeStyle(lineWidth: 1.2, dash: [2.5, 2.5]))
+                Image(systemName: "star.fill")
+                    .font(.system(size: size * 0.16, weight: .bold))
+                    .foregroundStyle(Theme.velvetDark.opacity(0.75))
+                    .offset(x: -size * 0.1)
+            }
+            .frame(width: size * 0.78, height: size * 0.45)
+            .shadow(color: .black.opacity(0.45), radius: 3, y: 2)
+            .rotationEffect(.degrees(-14))
+            .offset(x: -size * 0.12, y: size * 0.2)
+        }
+        .frame(width: size * 1.2, height: size)
+        .accessibilityHidden(true)
+    }
+}

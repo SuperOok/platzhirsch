@@ -28,6 +28,8 @@ struct VisitCaptureView: View {
     /// Geplanter Besuch: Datum liegt in der Zukunft (Reservierung, vorab gekauftes Ticket).
     @State private var planned = false
     @State private var plannedTouched = false
+    @State private var withBuddy = false
+    @State private var reminderEnabled = true
     @State private var cinema: Cinema?
     @State private var newCinemaName = ""
     @State private var newCinemaCity = ""
@@ -80,7 +82,8 @@ struct VisitCaptureView: View {
     private var classificationText: String {
         let noDate = info != nil && info?.date == nil && !plannedTouched
         let base = planned
-            ? "Einsortiert unter „Geplante Kinobesuche“, weil die Vorstellung noch bevorsteht. Nach dem Film erinnert eine Mitteilung ans Bewerten."
+            ? "Einsortiert unter „Geplante Kinobesuche“, weil die Vorstellung noch bevorsteht."
+                + (reminderEnabled ? " Nach dem Film erinnert eine Mitteilung ans Bewerten." : "")
             : "Einsortiert unter „Kinobesuche“, weil die Vorstellung schon stattgefunden hat."
         return noDate ? "Auf dem Ticket wurde kein Datum erkannt – bitte Vorstellung prüfen, davon hängt die Einordnung ab. " + base : base
     }
@@ -137,6 +140,12 @@ struct VisitCaptureView: View {
                 Toggle(isOn: Binding { planned } set: { planned = $0; plannedTouched = true }) {
                     Label("Geplanter Besuch", systemImage: "calendar.badge.clock")
                 }
+                if planned {
+                    Toggle(isOn: $reminderEnabled) {
+                        Label("Erinnerung zum Bewerten", systemImage: "bell.badge")
+                    }
+                }
+                BuddyCompanionToggle(isOn: $withBuddy, planned: planned)
             } header: {
                 Text("Film")
             } footer: {
@@ -393,6 +402,8 @@ struct VisitCaptureView: View {
         visit.ticketPhoto = photoData
         visit.movieRating = planned ? 0 : movieRating
         visit.planned = planned
+        visit.withBuddy = withBuddy
+        visit.reminderEnabled = reminderEnabled
         var note = notes.trimmingCharacters(in: .whitespacesAndNewlines)
         if let targetHall {
             let positions = resolved(in: targetHall.layout)
@@ -524,10 +535,15 @@ struct PlannedConfirmation: View {
                 VisitTicket(visit: visit).cardRow()
             }
             Section {
-                Label {
-                    Text("Erinnerung zum Bewerten am \(VisitReminder.reminderDate(for: visit).formatted(.dateTime.weekday(.wide).day().month(.wide).hour().minute()))")
-                } icon: {
-                    Image(systemName: "bell.badge").foregroundStyle(Theme.gold)
+                if visit.reminderEnabled {
+                    Label {
+                        Text("Erinnerung zum Bewerten am \(VisitReminder.reminderDate(for: visit).formatted(.dateTime.weekday(.wide).day().month(.wide).hour().minute()))")
+                    } icon: {
+                        Image(systemName: "bell.badge").foregroundStyle(Theme.gold)
+                    }
+                } else {
+                    Label("Keine Erinnerung – Bewertung über „Geplante Kinobesuche“", systemImage: "bell.slash")
+                        .foregroundStyle(.secondary)
                 }
                 if let hall = visit.hall, !visit.seats.isEmpty {
                     SeatCardShareButton(hall: hall, seats: visit.seats, movieTitle: visit.movieTitle, date: visit.date)
@@ -658,10 +674,10 @@ struct VisitTicket: View {
                         .font(.caption)
                         .foregroundStyle(.white.opacity(0.75))
                 }
-                if visit.byBuddy {
+                if visit.byBuddy || visit.withBuddy {
                     HStack(spacing: 4) {
                         AntlerShape().fill(Theme.gold).frame(width: 18, height: 10)
-                        Text(BuddySettings.name).font(.caption2)
+                        Text(visit.byBuddy ? BuddySettings.name : "mit \(BuddySettings.name)").font(.caption2)
                     }
                     .foregroundStyle(.white.opacity(0.7))
                 }
@@ -713,11 +729,17 @@ struct VisitDetailView: View {
                     Toggle(isOn: $visit.planned) {
                         Label("Geplanter Besuch", systemImage: "calendar.badge.clock")
                     }
+                    if visit.planned {
+                        Toggle(isOn: $visit.reminderEnabled) {
+                            Label("Erinnerung zum Bewerten", systemImage: "bell.badge")
+                        }
+                    }
+                    BuddyCompanionToggle(isOn: $visit.withBuddy, planned: visit.planned)
                 }
             } header: {
                 Text("Film")
             } footer: {
-                if visit.planned, VisitReminder.reminderDate(for: visit) > .now {
+                if visit.planned, visit.reminderEnabled, VisitReminder.reminderDate(for: visit) > .now {
                     Text("Erinnerung zum Bewerten am \(VisitReminder.reminderDate(for: visit).formatted(date: .abbreviated, time: .shortened)).")
                 }
             }
@@ -787,6 +809,7 @@ struct VisitDetailView: View {
         }
         .onChange(of: visit.date) { Task { await VisitReminder.schedule(visit) } }
         .onChange(of: visit.planned) { Task { await VisitReminder.schedule(visit) } }
+        .onChange(of: visit.reminderEnabled) { Task { await VisitReminder.schedule(visit) } }
         .confirmationDialog("Besuch löschen?", isPresented: $confirmingDelete, titleVisibility: .visible) {
             Button("Löschen", role: .destructive) {
                 VisitReminder.cancel(visit)
@@ -1009,6 +1032,31 @@ struct CinemaVisitsSection: View {
             Text(seen == 0 ? "Gesehene Filme" : "Gesehene Filme · \(seen)")
         }
         .sheet(isPresented: $capturing) { VisitCaptureView(presetCinema: cinema) }
+    }
+}
+
+/// Schalter „Mit Buddy“ – mit Geweih; bei geplanten Besuchen geht der Besuch ins Kino-Paket.
+struct BuddyCompanionToggle: View {
+    @Binding var isOn: Bool
+    var planned: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Toggle(isOn: $isOn) {
+                Label {
+                    Text("Mit \(BuddySettings.name)")
+                } icon: {
+                    BuddyIcon(size: 24)
+                }
+            }
+            if isOn {
+                Text(planned
+                     ? "Kommt mit dem nächsten Kino-Paket auch bei \(BuddySettings.name) als geplanter Besuch an."
+                     : "Kommt mit dem nächsten Kino-Paket auch bei \(BuddySettings.name) an – dort zum Bewerten.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
     }
 }
 

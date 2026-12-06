@@ -65,7 +65,7 @@ struct BuddyView: View {
                 } header: {
                     Text("Teilen")
                 } footer: {
-                    Text("Enthält Kinos, Säle mit Saalplan, eigene Bewertungen und Kinobesuche – keine Fotos.")
+                    Text("Enthält Kinos, Säle mit Saalplan, eigene Bewertungen, Kinobesuche – keine Fotos. Besuche mit dem Buddy als Begleitung erscheinen bei ihm als eigene Besuche.")
                 }
 
                 Section {
@@ -129,6 +129,8 @@ struct BuddyView: View {
             if !summary.sender.isEmpty { buddyName = summary.sender }
             importDate = Date.now.timeIntervalSince1970
             var parts = ["\(summary.cinemas) Kinos", "\(summary.seatRatings) Platzbewertungen", "\(summary.visits) Besuche"]
+            if summary.plannedTogether > 0 { parts.append("\(summary.plannedTogether) gemeinsam geplant") }
+            if summary.visitedTogether > 0 { parts.append("\(summary.visitedTogether) gemeinsame Besuche zum Bewerten") }
             if summary.newCinemas > 0 { parts.append("\(summary.newCinemas) Kinos neu angelegt") }
             message = "Eingelesen: " + parts.joined(separator: ", ") + "."
         } catch {

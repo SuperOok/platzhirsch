@@ -400,6 +400,12 @@ final class Visit {
     var planned: Bool = false
     /// Kennung der Erinnerungs-Mitteilung.
     var reminderID: String = ""
+    /// Nach einem geplanten Besuch per Mitteilung ans Bewerten erinnern.
+    var reminderEnabled: Bool = true
+    /// Der Kino-Buddy kommt mit.
+    var withBuddy: Bool = false
+    /// Gemeinsame Kennung, wenn der Besuch per Kino-Paket mit dem Buddy geteilt wird.
+    var sharedID: String = ""
     var cinema: Cinema?
     var hall: Hall?
 

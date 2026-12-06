@@ -20,7 +20,7 @@ enum VisitReminder {
     @MainActor
     static func schedule(_ visit: Visit) async {
         cancel(visit)
-        guard visit.planned else { return }
+        guard visit.planned, visit.reminderEnabled else { return }
         let fireDate = reminderDate(for: visit)
         guard fireDate > .now else { return }
 

@@ -62,6 +62,10 @@ nonisolated struct BuddyPackage: Codable {
         var notes: String
         var hallName: String?
         var seatKeys: [String]
+        /// Geplanter Besuch, zu dem der Buddy mitkommt – wird beim Buddy als eigener geplanter Besuch angelegt.
+        var planned: Bool?
+        var withBuddy: Bool?
+        var sharedID: String?
     }
 }
 
@@ -73,10 +77,13 @@ enum BuddyExchange {
         var newCinemas = 0
         var seatRatings = 0
         var visits = 0
+        var plannedTogether = 0
+        var visitedTogether = 0
     }
 
     // MARK: Export
 
+    @MainActor
     static func makePackage(from cinemas: [Cinema], sender: String) -> BuddyPackage {
         BuddyPackage(sender: sender, created: .now, cinemas: cinemas.map { cinema in
             BuddyPackage.CinemaDTO(
@@ -103,8 +110,13 @@ enum BuddyExchange {
                         }
                     )
                 },
-                visits: cinema.visits.filter { !$0.byBuddy && !$0.planned }.map { v in
-                    .init(date: v.date, movieTitle: v.movieTitle, movieRating: v.movieRating > 0 ? v.movieRating : nil, notes: v.notes, hallName: v.hall?.name, seatKeys: v.seatKeys)
+                // Besuchte Filme sowie geplante Besuche, zu denen der Buddy mitkommt.
+                visits: cinema.visits.filter { !$0.byBuddy && (!$0.planned || $0.withBuddy) }.map { v in
+                    if v.withBuddy, v.sharedID.isEmpty { v.sharedID = UUID().uuidString }
+                    return .init(date: v.date, movieTitle: v.movieTitle, movieRating: v.movieRating > 0 ? v.movieRating : nil,
+                                 notes: v.notes, hallName: v.hall?.name, seatKeys: v.seatKeys,
+                                 planned: v.planned, withBuddy: v.withBuddy,
+                                 sharedID: v.sharedID.isEmpty ? nil : v.sharedID)
                 }
             )
         })
@@ -202,14 +214,44 @@ enum BuddyExchange {
             }
 
             for v in dto.visits {
+                let hall = v.hallName.flatMap { name in hallsByName[fold(name)] ?? cinema.halls.first { fold($0.name) == fold(name) } }
+
+                // Gemeinsamer Besuch (Buddy war bzw. ist dabei): beim Empfänger ein eigener Besuch.
+                // Geplant → mit Erinnerung; schon vorbei → unter „Bewertung offen“, damit er selbst bewertet.
+                if v.withBuddy == true, let shared = v.sharedID {
+                    let existing = try context.fetch(FetchDescriptor<Visit>(predicate: #Predicate { $0.sharedID == shared && !$0.byBuddy })).first
+                    if existing == nil || (existing!.planned && v.planned == true) {
+                        let visit = existing ?? Visit(date: v.date, movieTitle: v.movieTitle)
+                        if existing == nil { context.insert(visit) }
+                        visit.date = v.date
+                        if !v.movieTitle.isEmpty { visit.movieTitle = v.movieTitle }
+                        visit.seatKeys = v.seatKeys
+                        visit.planned = true
+                        visit.withBuddy = true
+                        visit.sharedID = shared
+                        visit.cinema = cinema
+                        visit.hall = hall
+                        if v.planned == true {
+                            summary.plannedTogether += 1
+                            Task { await VisitReminder.schedule(visit) }
+                        } else {
+                            summary.visitedTogether += 1
+                        }
+                    }
+                    continue
+                }
+                if v.planned == true { continue }
+
                 let visit = Visit(date: v.date, movieTitle: v.movieTitle)
                 visit.notes = v.notes
                 visit.movieRating = v.movieRating ?? 0
                 visit.seatKeys = v.seatKeys
                 visit.byBuddy = true
+                visit.withBuddy = v.withBuddy ?? false
+                visit.sharedID = v.sharedID ?? ""
                 context.insert(visit)
                 visit.cinema = cinema
-                visit.hall = v.hallName.flatMap { name in hallsByName[fold(name)] ?? cinema.halls.first { fold($0.name) == fold(name) } }
+                visit.hall = hall
                 summary.visits += 1
             }
         }

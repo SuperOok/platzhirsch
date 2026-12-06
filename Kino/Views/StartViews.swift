@@ -351,18 +351,8 @@ struct VisitsTicket: View {
     var body: some View {
         HStack(spacing: 0) {
             HStack(spacing: 14) {
-                ZStack {
-                    Image(systemName: "ticket.fill")
-                        .font(.system(size: 34))
-                        .foregroundStyle(Theme.gold)
-                        .rotationEffect(.degrees(-12))
-                        .offset(x: -8, y: 4)
-                    Image(systemName: "film.fill")
-                        .font(.system(size: 26))
-                        .foregroundStyle(.white.opacity(0.85))
-                        .offset(x: 14, y: -8)
-                }
-                .frame(width: 86)
+                SeenFilmsIllustration(size: 58)
+                    .frame(width: 86)
                 VStack(alignment: .leading, spacing: 3) {
                     Text("Gesehene Filme")
                         .font(.system(.headline, design: .serif).bold())
