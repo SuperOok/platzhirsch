@@ -7,6 +7,17 @@ nonisolated struct SeatPosition: Hashable, Identifiable, Codable {
 
     var id: String { key }
     var key: String { "\(row):\(column)" }
+
+    init(row: Int, column: Int) {
+        self.row = row
+        self.column = column
+    }
+
+    init?(key: String) {
+        let parts = key.split(separator: ":").compactMap { Int($0) }
+        guard parts.count == 2 else { return nil }
+        self.init(row: parts[0], column: parts[1])
+    }
 }
 
 nonisolated struct SeatScore: Identifiable {

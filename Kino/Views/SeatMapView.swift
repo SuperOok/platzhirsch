@@ -5,6 +5,7 @@ import SwiftUI
 struct SeatMapView: View {
     let layout: HallLayout
     var ratings: [SeatPosition: [SeatRating]] = [:]
+    var bookmarks: Set<SeatPosition> = []
     var criterion: Criterion? = nil
     var selected: SeatPosition? = nil
     var isEditing: Bool = false
@@ -89,10 +90,18 @@ struct SeatMapView: View {
         } else if isSeat {
             let score = ratings[p]?.average(for: criterion)
             let isSelected = p == selected
+            let isBookmarked = bookmarks.contains(p)
             Button { onTap(p) } label: {
                 SeatShape()
-                    .fill(score.map(ScoreColor.color(for:)) ?? Color.secondary.opacity(0.18))
+                    .fill(score.map(ScoreColor.color(for:)) ?? (isBookmarked ? Color.blue : Color.secondary.opacity(0.18)))
                     .overlay {
+                        if isBookmarked {
+                            Image(systemName: "bookmark.fill")
+                                .font(.system(size: cellWidth * 0.42, weight: .bold))
+                                .foregroundStyle(.white)
+                                .shadow(color: .black.opacity(0.4), radius: 1)
+                                .offset(y: -cellHeight * 0.08)
+                        }
                         if isSelected {
                             SeatShape().stroke(Color.primary, lineWidth: 2.5)
                             Image(systemName: "checkmark")
@@ -105,7 +114,8 @@ struct SeatMapView: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel(layout.label(p))
-            .accessibilityValue(score.map { "Bewertung \($0.scoreText) von 5" } ?? "nicht bewertet")
+            .accessibilityValue((score.map { "Bewertung \($0.scoreText) von 5" } ?? "nicht bewertet")
+                                + (isBookmarked ? ", vorgemerkt" : ""))
         } else {
             Color.clear.frame(width: cellWidth, height: cellHeight)
         }
@@ -139,6 +149,16 @@ struct ScoreLegend: View {
                 SeatShape().fill(Color.secondary.opacity(0.18))
                     .frame(width: 14, height: 13)
                 Text("offen").font(.caption2)
+            }
+            HStack(spacing: 3) {
+                SeatShape().fill(Color.blue)
+                    .frame(width: 14, height: 13)
+                    .overlay {
+                        Image(systemName: "bookmark.fill")
+                            .font(.system(size: 6, weight: .bold))
+                            .foregroundStyle(.white)
+                    }
+                Text("vorgemerkt").font(.caption2)
             }
         }
         .foregroundStyle(.secondary)

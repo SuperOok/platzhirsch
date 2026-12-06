@@ -46,6 +46,8 @@ enum SampleData {
             rating.date = .now.addingTimeInterval(-Double.random(in: 86_400...8_000_000))
         }
 
+        hall.bookmarkedCells = [SeatPosition(row: 6, column: 9).key, SeatPosition(row: 9, column: 7).key]
+
         let hallComment = HallComment(text: "Klimaanlage bläst von oben links, Jacke anlassen. Sound sehr klar. "
             + "Keine Garderobe, aber Haken an den Rückenlehnen; Getränke per Knopf am Platz.")
         context.insert(hallComment)
@@ -69,13 +71,6 @@ enum SampleData {
         cinemaRating.hasBar = YesNo.yes.rawValue
         cinemaRating.hasCinfinity = YesNo.yes.rawValue
         cinemaRating.text = "Programmkino mit vielen OmU-Vorstellungen, schöne alte Bar im Foyer."
-
-        let night = MovieNight(date: .now.addingTimeInterval(3 * 86_400), movieTitle: "Dune: Teil Drei")
-        context.insert(night)
-        night.cinema = cinema
-        night.hall = hall
-        night.seat = SeatPosition(row: 8, column: 6)
-        night.companions = "Anna, Tom"
     }
 
     /// Gezeichnetes Platzhalterbild: Leinwand und Sitzreihen davor.

@@ -7,7 +7,7 @@ struct KinoApp: App {
         WindowGroup {
             ContentView()
         }
-        .modelContainer(for: [Cinema.self, Hall.self, SeatRating.self, HallComment.self, CinemaRating.self, MovieNight.self])
+        .modelContainer(for: [Cinema.self, Hall.self, SeatRating.self, HallComment.self, CinemaRating.self])
     }
 }
 
@@ -15,14 +15,8 @@ struct ContentView: View {
     @Environment(\.modelContext) private var context
 
     var body: some View {
-        TabView {
-            Tab("Kinoabende", systemImage: "calendar") {
-                NightListView()
-            }
-            Tab("Kinos", systemImage: "film.stack") {
-                CinemaListView()
-            }
-        }
+        CinemaListView()
+            .task { RatingConsolidation.run(context) }
         #if DEBUG
         .task { SampleData.seedIfRequested(context) }
         #endif

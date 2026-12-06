@@ -2,151 +2,109 @@ import SwiftUI
 import SwiftData
 
 struct SeatDetailView: View {
-    @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
-    let hall: Hall
+    @Bindable var hall: Hall
     let position: SeatPosition
 
-    @State private var editing: RatingEditTarget?
+    @State private var editing = false
     @State private var viewing: PhotoItem?
 
     var body: some View {
-        let ratings = (hall.ratingsByPosition[position] ?? []).sorted { $0.date > $1.date }
-        let photos = ratings.compactMap(\.photoData)
+        let rating = hall.rating(at: position)
+        let bookmarked = hall.isBookmarked(position)
 
         NavigationStack {
             List {
-                if !photos.isEmpty {
+                if let data = rating?.photoData, let image = UIImage(data: data) {
                     Section {
-                        TabView {
-                            ForEach(Array(photos.enumerated()), id: \.offset) { _, data in
-                                Button { viewing = PhotoItem(data: data) } label: {
-                                    if let image = UIImage(data: data) {
-                                        Image(uiImage: image)
-                                            .resizable()
-                                            .scaledToFill()
-                                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                                            .clipped()
-                                    }
-                                }
-                                .buttonStyle(.plain)
-                            }
+                        Button { viewing = PhotoItem(data: data) } label: {
+                            Image(uiImage: image)
+                                .resizable()
+                                .scaledToFill()
+                                .frame(height: 220)
+                                .frame(maxWidth: .infinity)
+                                .clipped()
                         }
-                        .tabViewStyle(.page(indexDisplayMode: photos.count > 1 ? .always : .never))
-                        .frame(height: 220)
+                        .buttonStyle(.plain)
                         .listRowInsets(EdgeInsets())
                     } footer: {
-                        Text(photos.count == 1 ? "Blick von diesem Platz" : "Blick von diesem Platz · \(photos.count) Fotos, neuestes zuerst")
+                        Text("Blick von diesem Platz")
                     }
                 }
 
                 Section {
-                    if let overall = ratings.average(for: nil) {
+                    Button {
+                        withAnimation { hall.setBookmarked(!bookmarked, position) }
+                    } label: {
+                        Label(bookmarked ? "Vorgemerkt – beim nächsten Mal ausprobieren" : "Zum Ausprobieren vormerken",
+                              systemImage: bookmarked ? "bookmark.fill" : "bookmark")
+                    }
+                    .tint(bookmarked ? .blue : .accentColor)
+                }
+
+                Section {
+                    if let rating {
                         HStack {
                             Text("Gesamt").font(.headline)
                             Spacer()
-                            ScoreBadge(score: overall)
+                            if let overall = rating.overall { ScoreBadge(score: overall) }
                         }
                         ForEach(Criterion.allCases) { c in
                             HStack {
                                 Label(c.title, systemImage: c.symbol)
                                 Spacer()
-                                if let avg = ratings.average(for: c) {
-                                    StarsDisplay(value: avg)
+                                let v = rating.value(for: c)
+                                if v > 0 {
+                                    StarsDisplay(value: Double(v))
                                 } else {
                                     Text("–").foregroundStyle(.secondary)
                                 }
                             }
                         }
+                        if !rating.comment.isEmpty {
+                            Text(rating.comment).font(.callout)
+                        }
+                        Button("Bewertung anpassen", systemImage: "pencil") { editing = true }
                     } else {
                         Text("Dieser Platz wurde noch nicht bewertet.")
                             .foregroundStyle(.secondary)
+                        Button("Platz bewerten", systemImage: "star") { editing = true }
                     }
                 } header: {
                     Text(hall.cinema.map { "\($0.name) · \(hall.name)" } ?? hall.name)
-                }
-
-                if !ratings.isEmpty {
-                    Section("Bewertungen") {
-                        ForEach(ratings) { rating in
-                            Button { editing = .existing(rating) } label: {
-                                RatingRow(rating: rating)
-                            }
-                            .tint(.primary)
-                        }
-                        .onDelete { offsets in
-                            offsets.map { ratings[$0] }.forEach(context.delete)
-                        }
+                } footer: {
+                    if let rating {
+                        Text("Stand \(rating.date.formatted(date: .abbreviated, time: .omitted))")
                     }
                 }
             }
             .navigationTitle(hall.layout.label(position))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
+                ToolbarItem(placement: .confirmationAction) {
                     Button("Fertig") { dismiss() }
-                }
-                ToolbarItem(placement: .primaryAction) {
-                    Button("Bewerten", systemImage: "plus") { editing = .new }
                 }
             }
             .fullScreenCover(item: $viewing) { PhotoViewer(data: $0.data) }
-            .sheet(item: $editing) { target in
-                switch target {
-                case .new:
-                    SeatRatingEditView(hall: hall, position: position)
-                case .existing(let rating):
-                    SeatRatingEditView(hall: hall, position: position, rating: rating)
-                }
+            .sheet(isPresented: $editing) {
+                SeatRatingEditView(hall: hall, position: position, rating: rating)
             }
         }
     }
 }
 
-enum RatingEditTarget: Identifiable {
-    case new
-    case existing(SeatRating)
-
-    var id: String {
-        switch self {
-        case .new: "new"
-        case .existing(let r): "\(r.persistentModelID.hashValue)"
-        }
-    }
-}
-
-struct RatingRow: View {
-    let rating: SeatRating
+/// Löschen-Knopf mit Rückfrage für die eine Bewertung von Kino, Saal oder Platz.
+struct DeleteRatingButton: View {
+    @Binding var confirming: Bool
+    let onDelete: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack {
-                Text(rating.date.formatted(date: .abbreviated, time: .omitted))
-                    .font(.subheadline.bold())
-                if let night = rating.night, !night.movieTitle.isEmpty {
-                    Text(night.movieTitle)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
+        Section {
+            Button("Bewertung löschen", systemImage: "trash", role: .destructive) { confirming = true }
+                .confirmationDialog("Bewertung löschen?", isPresented: $confirming, titleVisibility: .visible) {
+                    Button("Löschen", role: .destructive, action: onDelete)
                 }
-                Spacer()
-                if let overall = rating.overall { ScoreBadge(score: overall) }
-            }
-            FlowLayout {
-                ForEach(Criterion.allCases.filter { rating.value(for: $0) > 0 }) { c in
-                    ValueChip(symbol: c.symbol, text: "\(rating.value(for: c))")
-                }
-            }
-            if !rating.comment.isEmpty || rating.photoData != nil {
-                HStack(alignment: .top) {
-                    Text(rating.comment)
-                        .font(.callout)
-                    Spacer(minLength: 0)
-                    if let data = rating.photoData { PhotoThumbnail(data: data) }
-                }
-            }
         }
-        .padding(.vertical, 2)
     }
 }
 
@@ -156,12 +114,11 @@ struct SeatRatingEditView: View {
     let hall: Hall
     let position: SeatPosition
     var rating: SeatRating? = nil
-    var night: MovieNight? = nil
 
     @State private var values: [Criterion: Int] = [:]
     @State private var comment = ""
-    @State private var date = Date.now
     @State private var photoData: Data?
+    @State private var confirmingDelete = false
 
     var body: some View {
         NavigationStack {
@@ -192,7 +149,12 @@ struct SeatRatingEditView: View {
                         .lineLimit(3...10)
                 }
 
-                DatePicker("Datum", selection: $date, displayedComponents: .date)
+                if rating != nil {
+                    DeleteRatingButton(confirming: $confirmingDelete) {
+                        if let rating { context.delete(rating) }
+                        dismiss()
+                    }
+                }
             }
             .navigationTitle(hall.layout.label(position))
             .navigationBarTitleDisplayMode(.inline)
@@ -217,10 +179,7 @@ struct SeatRatingEditView: View {
         if let rating {
             for c in Criterion.allCases { values[c] = rating.value(for: c) }
             comment = rating.comment
-            date = rating.date
             photoData = rating.photoData
-        } else if let night {
-            date = night.date
         }
     }
 
@@ -229,12 +188,13 @@ struct SeatRatingEditView: View {
             let r = SeatRating(position: position)
             context.insert(r)
             r.hall = hall
-            r.night = night
+            // Ausprobiert – die Vormerkung hat sich damit erledigt.
+            hall.setBookmarked(false, position)
             return r
         }()
         for c in Criterion.allCases { target[keyPath: c.keyPath] = values[c] ?? 0 }
         target.comment = comment
-        target.date = date
+        target.date = .now
         if target.photoData != photoData { target.photoData = photoData }
         dismiss()
     }

@@ -13,9 +13,6 @@ final class Cinema {
     @Relationship(deleteRule: .cascade, inverse: \Hall.cinema)
     var halls: [Hall] = []
 
-    @Relationship(deleteRule: .nullify, inverse: \MovieNight.cinema)
-    var nights: [MovieNight] = []
-
     @Relationship(deleteRule: .cascade, inverse: \CinemaRating.cinema)
     var ratings: [CinemaRating] = []
 
@@ -40,6 +37,9 @@ final class Cinema {
             .map { $0.answer(for: feature) }
             .first { $0 != .unknown } ?? .unknown
     }
+
+    /// Die eine Kino-Bewertung (bei Altdaten die jüngste).
+    var rating: CinemaRating? { ratings.max { $0.date < $1.date } }
 
     /// Mittelwert über alle Kino-Bewertungen (Gesamtnoten).
     var overall: Double? {
@@ -97,13 +97,12 @@ final class Hall {
     var notes: String = ""
     /// Screenshot des Saalplans (z. B. von der Kino-Website), aus dem das Raster erkannt wurde.
     @Attribute(.externalStorage) var planImageData: Data?
+    /// Vorgemerkte Plätze („beim nächsten Mal ausprobieren“), als `SeatPosition.key`.
+    var bookmarkedCells: [String] = []
     var cinema: Cinema?
 
     @Relationship(deleteRule: .cascade, inverse: \SeatRating.hall)
     var ratings: [SeatRating] = []
-
-    @Relationship(deleteRule: .nullify, inverse: \MovieNight.hall)
-    var nights: [MovieNight] = []
 
     @Relationship(deleteRule: .cascade, inverse: \HallComment.hall)
     var comments: [HallComment] = []
@@ -160,7 +159,6 @@ final class SeatRating {
     /// Foto vom Platz aus (idealerweise mit Blick auf die Leinwand), als JPEG.
     @Attribute(.externalStorage) var photoData: Data?
     var hall: Hall?
-    var night: MovieNight?
 
     init(position: SeatPosition) {
         self.row = position.row
@@ -254,6 +252,31 @@ final class HallComment {
 }
 
 extension Hall {
+    /// Die eine Saal-Bewertung (bei Altdaten die jüngste).
+    var comment: HallComment? { comments.max { $0.date < $1.date } }
+
+    /// Die eine Bewertung eines Platzes (bei Altdaten die jüngste).
+    func rating(at position: SeatPosition) -> SeatRating? {
+        ratings.filter { $0.position == position }.max { $0.date < $1.date }
+    }
+
+    /// Vorgemerkte Plätze, die im aktuellen Raster als Sitz existieren – vorne zuerst.
+    var bookmarks: [SeatPosition] {
+        let layout = self.layout
+        return bookmarkedCells.compactMap(SeatPosition.init(key:))
+            .filter(layout.isSeat)
+            .sorted { ($0.row, $0.column) < ($1.row, $1.column) }
+    }
+
+    func isBookmarked(_ position: SeatPosition) -> Bool {
+        bookmarkedCells.contains(position.key)
+    }
+
+    func setBookmarked(_ bookmarked: Bool, _ position: SeatPosition) {
+        bookmarkedCells.removeAll { $0 == position.key }
+        if bookmarked { bookmarkedCells.append(position.key) }
+    }
+
     /// Durchschnitt aller Saal-Bewertungen für ein Thema.
     func average(for topic: HallTopic) -> Double? {
         let values = comments.map { $0.value(for: topic) }.filter { $0 > 0 }
@@ -265,42 +288,5 @@ extension Hall {
         comments.sorted { $0.date > $1.date }
             .map { $0.answer(for: feature) }
             .first { $0 != .unknown } ?? .unknown
-    }
-}
-
-// MARK: - Kinoabend
-
-@Model
-final class MovieNight {
-    var date: Date = Date.now
-    var movieTitle: String = ""
-    var companions: String = ""
-    var notes: String = ""
-    var seatRow: Int?
-    var seatColumn: Int?
-    var cinema: Cinema?
-    var hall: Hall?
-
-    @Relationship(deleteRule: .nullify, inverse: \SeatRating.night)
-    var ratings: [SeatRating] = []
-
-    init(date: Date = .now, movieTitle: String = "") {
-        self.date = date
-        self.movieTitle = movieTitle
-    }
-
-    var seat: SeatPosition? {
-        get {
-            guard let seatRow, let seatColumn else { return nil }
-            return SeatPosition(row: seatRow, column: seatColumn)
-        }
-        set {
-            seatRow = newValue?.row
-            seatColumn = newValue?.column
-        }
-    }
-
-    var displayTitle: String {
-        movieTitle.isEmpty ? "Kinoabend" : movieTitle
     }
 }

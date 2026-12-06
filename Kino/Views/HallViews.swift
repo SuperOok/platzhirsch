@@ -5,7 +5,8 @@ import PhotosUI
 struct HallDetailView: View {
     @Environment(\.modelContext) private var context
     @Bindable var hall: Hall
-    @State private var editingComment: CommentEditTarget?
+    @State private var showingHallRating = false
+    @State private var showingHallDetails = false
     @State private var viewingPlan: PhotoItem?
     @State private var criterion: Criterion?
     @State private var selectedSeat: SeatPosition?
@@ -17,7 +18,8 @@ struct HallDetailView: View {
 
         List {
             Section {
-                SeatMapView(layout: layout, ratings: hall.ratingsByPosition, criterion: criterion) {
+                SeatMapView(layout: layout, ratings: hall.ratingsByPosition, bookmarks: Set(hall.bookmarks),
+                            criterion: criterion) {
                     selectedSeat = $0
                 }
                 .frame(maxWidth: .infinity)
@@ -26,7 +28,36 @@ struct HallDetailView: View {
                     .frame(maxWidth: .infinity)
                 CriterionPicker(criterion: $criterion)
             } footer: {
-                Text("Platz antippen, um Bewertungen zu sehen oder hinzuzufügen.")
+                Text("Platz antippen, um ihn zu bewerten oder zum Ausprobieren vorzumerken.")
+            }
+
+            if !hall.bookmarks.isEmpty {
+                Section {
+                    ForEach(hall.bookmarks) { position in
+                        Button { selectedSeat = position } label: {
+                            HStack {
+                                Label {
+                                    Text(layout.label(position))
+                                } icon: {
+                                    Image(systemName: "bookmark.fill").foregroundStyle(.blue)
+                                }
+                                Spacer()
+                                if let overall = hall.rating(at: position)?.overall {
+                                    ScoreBadge(score: overall)
+                                }
+                            }
+                        }
+                        .tint(.primary)
+                    }
+                    .onDelete { offsets in
+                        let marks = hall.bookmarks
+                        offsets.forEach { hall.setBookmarked(false, marks[$0]) }
+                    }
+                } header: {
+                    Text("Vorgemerkt")
+                } footer: {
+                    Text("Bei der nächsten Buchung ausprobieren.")
+                }
             }
 
             Section("Beste Plätze") {
@@ -39,9 +70,6 @@ struct HallDetailView: View {
                         HStack {
                             Text(layout.label(score.position))
                             Spacer()
-                            Text(score.count == 1 ? "1 Bewertung" : "\(score.count) Bewertungen")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
                             ScoreBadge(score: score.average)
                         }
                     }
@@ -50,45 +78,42 @@ struct HallDetailView: View {
             }
 
             Section {
-                let rated = HallTopic.allCases.compactMap { t in hall.average(for: t).map { (t, $0) } }
-                ForEach(rated, id: \.0) { topic, avg in
-                    HStack {
-                        Label(topic.title, systemImage: topic.symbol)
-                        Spacer()
-                        StarsDisplay(value: avg)
-                    }
-                }
-                ForEach(HallFeature.allCases) { f in
-                    let answer = hall.latestAnswer(for: f)
-                    if answer != .unknown {
-                        LabeledContent {
-                            Text(answer.title)
-                        } label: {
-                            Label(f.title, systemImage: f.symbol)
+                if let comment = hall.comment {
+                    DisclosureGroup(isExpanded: $showingHallDetails) {
+                        ForEach(comment.ratedTopics) { t in
+                            HStack {
+                                Label(t.title, systemImage: t.symbol)
+                                Spacer()
+                                StarsDisplay(value: Double(comment.value(for: t)))
+                            }
                         }
+                        ForEach(HallFeature.allCases) { f in
+                            let answer = comment.answer(for: f)
+                            if answer != .unknown {
+                                LabeledContent {
+                                    Text(answer.title)
+                                } label: {
+                                    Label(f.title, systemImage: f.symbol)
+                                }
+                            }
+                        }
+                        if !comment.text.isEmpty {
+                            Text(comment.text).font(.callout)
+                        }
+                    } label: {
+                        SummaryLabel(overall: comment.overall)
                     }
+                    Button("Bewertung anpassen", systemImage: "pencil") { showingHallRating = true }
+                } else {
+                    Button("Saal bewerten", systemImage: "star") { showingHallRating = true }
                 }
-                Button("Saal bewerten", systemImage: "plus") { editingComment = .new }
             } header: {
                 Text("Über den Saal")
             } footer: {
-                if hall.comments.isEmpty {
+                if let comment = hall.comment {
+                    Text("Stand \(comment.date.formatted(date: .abbreviated, time: .omitted))")
+                } else {
                     Text("Klimatisierung, Sound, Bild, Garderobe, Getränkeservice und Sauberkeit bewerten.")
-                }
-            }
-
-            if !hall.comments.isEmpty {
-                Section("Saal-Bewertungen") {
-                    let comments = hall.comments.sorted { $0.date > $1.date }
-                    ForEach(comments) { comment in
-                        Button { editingComment = .existing(comment) } label: {
-                            HallCommentRow(comment: comment)
-                        }
-                        .tint(.primary)
-                    }
-                    .onDelete { offsets in
-                        offsets.map { comments[$0] }.forEach(context.delete)
-                    }
                 }
             }
 
@@ -111,11 +136,8 @@ struct HallDetailView: View {
         }
         .fullScreenCover(item: $viewingPlan) { PhotoViewer(data: $0.data) }
         .navigationTitle(hall.name)
-        .sheet(item: $editingComment) { target in
-            switch target {
-            case .new: HallCommentEditView(hall: hall)
-            case .existing(let comment): HallCommentEditView(hall: hall, comment: comment)
-            }
+        .sheet(isPresented: $showingHallRating) {
+            HallCommentEditView(hall: hall, comment: hall.comment)
         }
         .toolbar {
             Button("Bearbeiten") { showingEdit = true }
@@ -316,48 +338,6 @@ struct HallEditView: View {
 
 // MARK: - Saal-Kommentare
 
-enum CommentEditTarget: Identifiable {
-    case new
-    case existing(HallComment)
-
-    var id: String {
-        switch self {
-        case .new: "new"
-        case .existing(let c): "\(c.persistentModelID.hashValue)"
-        }
-    }
-}
-
-struct HallCommentRow: View {
-    let comment: HallComment
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack {
-                Text(comment.date.formatted(date: .abbreviated, time: .omitted))
-                    .font(.subheadline.bold())
-                Spacer()
-                if let overall = comment.overall { ScoreBadge(score: overall) }
-            }
-            let features = HallFeature.allCases.filter { comment.answer(for: $0) != .unknown }
-            if !comment.ratedTopics.isEmpty || !features.isEmpty {
-                FlowLayout {
-                    ForEach(comment.ratedTopics) { t in
-                        ValueChip(symbol: t.symbol, text: "\(comment.value(for: t))")
-                    }
-                    ForEach(features) { f in
-                        ValueChip(symbol: f.symbol, text: comment.answer(for: f).title)
-                    }
-                }
-            }
-            if !comment.text.isEmpty {
-                Text(comment.text).font(.callout)
-            }
-        }
-        .padding(.vertical, 2)
-    }
-}
-
 struct HallCommentEditView: View {
     @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
@@ -367,7 +347,7 @@ struct HallCommentEditView: View {
     @State private var values: [HallTopic: Int] = [:]
     @State private var answers: [HallFeature: YesNo] = [:]
     @State private var text = ""
-    @State private var date = Date.now
+    @State private var confirmingDelete = false
 
     var body: some View {
         NavigationStack {
@@ -400,9 +380,14 @@ struct HallCommentEditView: View {
                     TextField("Klima, Sound, Garderobe, Service – was fiel auf?", text: $text, axis: .vertical)
                         .lineLimit(3...10)
                 }
-                DatePicker("Datum", selection: $date, displayedComponents: .date)
+                if comment != nil {
+                    DeleteRatingButton(confirming: $confirmingDelete) {
+                        if let comment { context.delete(comment) }
+                        dismiss()
+                    }
+                }
             }
-            .navigationTitle(comment == nil ? "Saal bewerten" : "Bewertung bearbeiten")
+            .navigationTitle(comment == nil ? "Saal bewerten" : "Bewertung anpassen")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -420,7 +405,6 @@ struct HallCommentEditView: View {
                     for t in HallTopic.allCases { values[t] = comment.value(for: t) }
                     for f in HallFeature.allCases { answers[f] = comment.answer(for: f) }
                     text = comment.text
-                    date = comment.date
                 }
             }
         }
@@ -443,7 +427,7 @@ struct HallCommentEditView: View {
         target.rating = 0
         target.topicRaw = "other"
         target.text = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        target.date = date
+        target.date = .now
         dismiss()
     }
 }
