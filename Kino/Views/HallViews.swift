@@ -341,16 +341,14 @@ struct HallCommentRow: View {
             }
             let features = HallFeature.allCases.filter { comment.answer(for: $0) != .unknown }
             if !comment.ratedTopics.isEmpty || !features.isEmpty {
-                HStack(spacing: 10) {
+                FlowLayout {
                     ForEach(comment.ratedTopics) { t in
-                        Label("\(comment.value(for: t))", systemImage: t.symbol)
+                        ValueChip(symbol: t.symbol, text: "\(comment.value(for: t))")
                     }
                     ForEach(features) { f in
-                        Label(comment.answer(for: f).title, systemImage: f.symbol)
+                        ValueChip(symbol: f.symbol, text: comment.answer(for: f).title)
                     }
                 }
-                .font(.caption)
-                .foregroundStyle(.secondary)
             }
             if !comment.text.isEmpty {
                 Text(comment.text).font(.callout)

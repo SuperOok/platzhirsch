@@ -64,6 +64,8 @@ enum SampleData {
         cinemaRating.cleanliness = 4
         cinemaRating.atmosphere = 5
         cinemaRating.priceValue = 4
+        cinemaRating.service = 5
+        cinemaRating.adSelection = 3
         cinemaRating.hasBar = YesNo.yes.rawValue
         cinemaRating.hasCinfinity = YesNo.yes.rawValue
         cinemaRating.text = "Programmkino mit vielen OmU-Vorstellungen, schöne alte Bar im Foyer."
