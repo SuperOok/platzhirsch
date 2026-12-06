@@ -11,6 +11,7 @@ enum SampleData {
         guard existing == 0 else { return }
 
         let cinema = Cinema(name: "Schauburg", city: "Karlsruhe", notes: "Bar im Foyer, Parkhaus gegenüber.")
+        cinema.snackTip = "Süßes Popcorn mit Meersalz, dazu ein Bier von der Bar"
         context.insert(cinema)
 
         var layout = HallLayout(rows: 12, columns: 16, rowLetters: false, hidden: [])
@@ -52,7 +53,7 @@ enum SampleData {
             + "Keine Garderobe, aber Haken an den Rückenlehnen; Getränke per Knopf am Platz.")
         context.insert(hallComment)
         hallComment.hall = hall
-        for (topic, stars) in [(HallTopic.climate, 2), (.sound, 5), (.picture, 4), (.cleanliness, 4)] {
+        for (topic, stars) in [(HallTopic.climate, 2), (.sound, 5), (.picture, 4), (.cleanliness, 4), (.flair, 5)] {
             hallComment.setValue(stars, for: topic)
         }
         hallComment.setAnswer(.no, for: .cloakroom)

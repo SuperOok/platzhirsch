@@ -13,9 +13,11 @@ struct KinoApp: App {
 
 struct ContentView: View {
     @Environment(\.modelContext) private var context
+    @AppStorage("appearance") private var appearance: Appearance = .dark
 
     var body: some View {
         CinemaListView()
+            .preferredColorScheme(appearance.colorScheme)
             .task { RatingConsolidation.run(context) }
         #if DEBUG
         .task { SampleData.seedIfRequested(context) }

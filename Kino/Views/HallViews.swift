@@ -15,17 +15,40 @@ struct HallDetailView: View {
     var body: some View {
         let layout = hall.layout
         let ranked = hall.rankedSeats(by: criterion)
+        let favorite = hall.favoriteSeat
 
         List {
-            Section {
-                SeatMapView(layout: layout, ratings: hall.ratingsByPosition, bookmarks: Set(hall.bookmarks),
-                            criterion: criterion) {
-                    selectedSeat = $0
+            if let data = hall.photoData, let image = UIImage(data: data) {
+                Section {
+                    Button { viewingPlan = PhotoItem(data: data) } label: {
+                        Image(uiImage: image)
+                            .resizable()
+                            .scaledToFill()
+                            .frame(height: 180)
+                            .frame(maxWidth: .infinity)
+                            .clipped()
+                    }
+                    .buttonStyle(.plain)
+                    .listRowInsets(EdgeInsets())
                 }
-                .frame(maxWidth: .infinity)
-                .listRowInsets(EdgeInsets(top: 8, leading: 4, bottom: 8, trailing: 4))
-                ScoreLegend()
+            }
+
+            Section {
+                VStack(spacing: 10) {
+                    SeatMapView(layout: layout, ratings: hall.ratingsByPosition, bookmarks: Set(hall.bookmarks),
+                                favorite: favorite, criterion: criterion) {
+                        selectedSeat = $0
+                    }
                     .frame(maxWidth: .infinity)
+                    ScoreLegend()
+                        .frame(maxWidth: .infinity)
+                }
+                .padding(.vertical, 8)
+                .listRowInsets(EdgeInsets(top: 8, leading: 4, bottom: 12, trailing: 4))
+                .listRowBackground(
+                    LinearGradient(colors: [Theme.velvet, Theme.velvetDark], startPoint: .top, endPoint: .bottom)
+                )
+                .environment(\.colorScheme, .dark)
                 CriterionPicker(criterion: $criterion)
             } footer: {
                 Text("Platz antippen, um ihn zu bewerten oder zum Ausprobieren vorzumerken.")
@@ -68,7 +91,17 @@ struct HallDetailView: View {
                 ForEach(ranked.prefix(5)) { score in
                     Button { selectedSeat = score.position } label: {
                         HStack {
-                            Text(layout.label(score.position))
+                            if score.position == favorite {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(layout.label(score.position))
+                                    Text("Lieblingsplatz")
+                                        .font(.caption.weight(.semibold))
+                                        .foregroundStyle(Theme.gold)
+                                }
+                                AntlerShape().fill(Theme.gold).frame(width: 26, height: 15)
+                            } else {
+                                Text(layout.label(score.position))
+                            }
                             Spacer()
                             ScoreBadge(score: score.average)
                         }
@@ -78,43 +111,27 @@ struct HallDetailView: View {
             }
 
             Section {
-                if let comment = hall.comment {
-                    DisclosureGroup(isExpanded: $showingHallDetails) {
-                        ForEach(comment.ratedTopics) { t in
-                            HStack {
-                                Label(t.title, systemImage: t.symbol)
-                                Spacer()
-                                StarsDisplay(value: Double(comment.value(for: t)))
-                            }
-                        }
-                        ForEach(HallFeature.allCases) { f in
-                            let answer = comment.answer(for: f)
-                            if answer != .unknown {
-                                LabeledContent {
-                                    Text(answer.title)
-                                } label: {
-                                    Label(f.title, systemImage: f.symbol)
-                                }
-                            }
-                        }
-                        if !comment.text.isEmpty {
-                            Text(comment.text).font(.callout)
-                        }
-                    } label: {
-                        SummaryLabel(overall: comment.overall)
-                    }
-                    Button("Bewertung anpassen", systemImage: "pencil") { showingHallRating = true }
-                } else {
-                    Button("Saal bewerten", systemImage: "star") { showingHallRating = true }
-                }
+                let comment = hall.comment
+                RatingCard(
+                    hasRating: comment != nil,
+                    overall: comment?.overall,
+                    items: HallTopic.allCases.map {
+                        RatingCardItem(id: $0.rawValue, title: $0.title, symbol: $0.symbol,
+                                       value: comment?.value(for: $0) ?? 0)
+                    },
+                    features: HallFeature.allCases.compactMap { f in
+                        guard let answer = comment?.answer(for: f), answer != .unknown else { return nil }
+                        return RatingFeatureItem(id: f.rawValue, title: f.title, symbol: f.symbol, answer: answer)
+                    },
+                    comment: comment?.text ?? "",
+                    date: comment?.date,
+                    emptyHint: "Klimatisierung, Sound, Bild, Sauberkeit, Ambiente, Garderobe und Getränkeservice bewerten.",
+                    isExpanded: $showingHallDetails,
+                    rateTitle: "Saal bewerten"
+                ) { showingHallRating = true }
+                .cardRow()
             } header: {
                 Text("Über den Saal")
-            } footer: {
-                if let comment = hall.comment {
-                    Text("Stand \(comment.date.formatted(date: .abbreviated, time: .omitted))")
-                } else {
-                    Text("Klimatisierung, Sound, Bild, Garderobe, Getränkeservice und Sauberkeit bewerten.")
-                }
             }
 
             if !hall.notes.isEmpty {
@@ -134,6 +151,8 @@ struct HallDetailView: View {
                 }
             }
         }
+        .scrollContentBackground(.hidden)
+        .background(VelvetBackdrop())
         .fullScreenCover(item: $viewingPlan) { PhotoViewer(data: $0.data) }
         .navigationTitle(hall.name)
         .sheet(isPresented: $showingHallRating) {
@@ -163,6 +182,7 @@ struct HallEditView: View {
     @State private var notes = ""
     @State private var layout = HallLayout.standard
     @State private var planImageData: Data?
+    @State private var photoData: Data?
     @State private var screenshotItem: PhotosPickerItem?
     @State private var importState: ImportState = .idle
     @State private var viewingPlan: PhotoItem?
@@ -204,6 +224,9 @@ struct HallEditView: View {
                     Text("Zellen antippen, um Gänge, Treppen oder fehlende Plätze auszublenden. Platznummern zählen nur echte Sitze.")
                 }
 
+                SeatPhotoSection(photoData: $photoData,
+                                 footer: "Foto vom Saal – erscheint oben in der Saalansicht. Platzfotos gehören zum jeweiligen Platz.")
+
                 Section("Notizen") {
                     TextField("Leinwandgröße, Steigung, Sound …", text: $notes, axis: .vertical)
                         .lineLimit(3...8)
@@ -226,6 +249,7 @@ struct HallEditView: View {
                     notes = hall.notes
                     layout = hall.layout
                     planImageData = hall.planImageData
+                    photoData = hall.photoData
                 }
             }
             .onChange(of: screenshotItem) { _, item in
@@ -326,11 +350,13 @@ struct HallEditView: View {
             hall.notes = notes
             hall.layout = layout
             if hall.planImageData != planImageData { hall.planImageData = planImageData }
+            if hall.photoData != photoData { hall.photoData = photoData }
         } else {
             let newHall = Hall(name: trimmed, layout: layout, notes: notes)
             context.insert(newHall)
             newHall.cinema = cinema
             newHall.planImageData = planImageData
+            newHall.photoData = photoData
         }
         dismiss()
     }

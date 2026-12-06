@@ -1,0 +1,335 @@
+import SwiftUI
+import SwiftData
+
+// MARK: - Gestaltung
+
+enum Theme {
+    static let gold = Color(red: 0.96, green: 0.76, blue: 0.38)
+    static let velvet = Color(red: 0.45, green: 0.06, blue: 0.11)
+    static let velvetDark = Color(red: 0.16, green: 0.02, blue: 0.05)
+    static let bookmark = Color.blue
+    static let midnight = [Color(red: 0.08, green: 0.14, blue: 0.36), Color(red: 0.02, green: 0.04, blue: 0.13)]
+    static let bronze = [Color(red: 0.42, green: 0.27, blue: 0.06), Color(red: 0.13, green: 0.07, blue: 0.02)]
+}
+
+enum Appearance: String, CaseIterable, Identifiable {
+    case dark, light, system
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .dark: "Dunkel"
+        case .light: "Hell"
+        case .system: "Wie System"
+        }
+    }
+
+    var colorScheme: ColorScheme? {
+        switch self {
+        case .dark: .dark
+        case .light: .light
+        case .system: nil
+        }
+    }
+}
+
+/// Eintrittskarte: abgerundetes Rechteck mit zwei Kerben an der Abrisskante zum Kontrollabschnitt.
+nonisolated struct TicketShape: Shape {
+    var stubWidth: CGFloat = 92
+    var notch: CGFloat = 11
+    var corner: CGFloat = 18
+
+    func path(in rect: CGRect) -> Path {
+        let x = rect.maxX - stubWidth
+        let base = Path(roundedRect: rect, cornerRadius: corner, style: .continuous)
+        var cuts = Path()
+        cuts.addEllipse(in: CGRect(x: x - notch, y: rect.minY - notch, width: 2 * notch, height: 2 * notch))
+        cuts.addEllipse(in: CGRect(x: x - notch, y: rect.maxY - notch, width: 2 * notch, height: 2 * notch))
+        return base.subtracting(cuts)
+    }
+}
+
+// MARK: - Startseite
+
+/// Sammlung von Plätzen über alle Kinos hinweg.
+enum SeatCollection: Hashable {
+    case bookmarks, favorites
+
+    var title: String {
+        switch self {
+        case .bookmarks: "Vorgemerkt"
+        case .favorites: "Lieblingsplätze"
+        }
+    }
+
+    func positions(in hall: Hall) -> [SeatPosition] {
+        switch self {
+        case .bookmarks: hall.bookmarks
+        case .favorites: hall.favoriteSeat.map { [$0] } ?? []
+        }
+    }
+}
+
+struct CinemaListView: View {
+    @Environment(\.modelContext) private var context
+    @Query(sort: \Cinema.name) private var cinemas: [Cinema]
+    @AppStorage("appearance") private var appearance: Appearance = .dark
+    @State private var showingAdd = false
+    @State private var deleting: Cinema?
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                LazyVStack(spacing: 16) {
+                    if !cinemas.isEmpty {
+                        collectionCard(.favorites)
+                        collectionCard(.bookmarks)
+                        Text("Kinos")
+                            .font(.system(.title3, design: .serif).bold())
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.top, 8)
+                    }
+                    ForEach(cinemas) { cinema in
+                        NavigationLink(value: cinema) {
+                            CinemaTicket(cinema: cinema)
+                        }
+                        .buttonStyle(.plain)
+                        .contextMenu {
+                            Button("Kino löschen", systemImage: "trash", role: .destructive) { deleting = cinema }
+                        }
+                    }
+                }
+                .padding(.horizontal)
+                .padding(.bottom, 24)
+            }
+            .background {
+                ZStack {
+                    Color(.systemBackground)
+                    LinearGradient(colors: [Theme.velvet.opacity(0.45), .clear],
+                                   startPoint: .top, endPoint: .init(x: 0.5, y: 0.45))
+                }
+                .ignoresSafeArea()
+            }
+            .overlay {
+                if cinemas.isEmpty {
+                    ContentUnavailableView {
+                        Label("Noch keine Kinos", systemImage: "ticket")
+                    } description: {
+                        Text("Lieblingskinos anlegen, ihre Säle dokumentieren und den besten Platz finden.")
+                    } actions: {
+                        Button("Kino hinzufügen") { showingAdd = true }
+                            .buttonStyle(.borderedProminent)
+                    }
+                }
+            }
+            .navigationTitle("Platzhirsch")
+            .navigationDestination(for: Cinema.self) { CinemaDetailView(cinema: $0) }
+            .navigationDestination(for: Hall.self) { HallDetailView(hall: $0) }
+            .navigationDestination(for: SeatCollection.self) { SeatCollectionView(collection: $0) }
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Menu("Darstellung", systemImage: "circle.lefthalf.filled") {
+                        Picker("Darstellung", selection: $appearance) {
+                            ForEach(Appearance.allCases) { Text($0.title).tag($0) }
+                        }
+                    }
+                }
+                ToolbarItem(placement: .primaryAction) {
+                    Button("Kino hinzufügen", systemImage: "plus") { showingAdd = true }
+                }
+            }
+            .sheet(isPresented: $showingAdd) { CinemaEditView(cinema: nil) }
+            .confirmationDialog("„\(deleting?.name ?? "")“ löschen?",
+                                isPresented: Binding { deleting != nil } set: { if !$0 { deleting = nil } },
+                                titleVisibility: .visible, presenting: deleting) { cinema in
+                Button("Löschen", role: .destructive) { context.delete(cinema) }
+            } message: { _ in
+                Text("Säle, Bewertungen und Vormerkungen dieses Kinos werden mit gelöscht.")
+            }
+        }
+    }
+
+    private func collectionCard(_ collection: SeatCollection) -> some View {
+        let count = cinemas.flatMap(\.halls).map { collection.positions(in: $0).count }.reduce(0, +)
+        return NavigationLink(value: collection) {
+            SeatCollectionTicket(collection: collection, count: count)
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+/// Querformatige Karte mit drei Kinosesseln für vorgemerkte bzw. Lieblingsplätze.
+struct SeatCollectionTicket: View {
+    let collection: SeatCollection
+    let count: Int
+    private let stub: CGFloat = 92
+
+    var body: some View {
+        HStack(spacing: 0) {
+            HStack(spacing: 14) {
+                SeatRowIllustration(accent: collection == .favorites ? .antlers : .popcorn, seatWidth: 26)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(collection.title)
+                        .font(.system(.headline, design: .serif).bold())
+                        .foregroundStyle(.white)
+                    Text(subtitle)
+                        .font(.caption)
+                        .foregroundStyle(.white.opacity(0.7))
+                        .lineLimit(2)
+                }
+            }
+            .padding(.leading, 16)
+            .padding(.trailing, 12)
+            .padding(.vertical, 14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            TicketStub(value: count > 0 ? "\(count)" : nil,
+                       caption: count == 1 ? "PLATZ" : "PLÄTZE",
+                       placeholderSymbol: collection == .favorites ? "crown" : "bookmark")
+                .frame(width: stub)
+        }
+        .frame(minHeight: 92)
+        .ticket(stub: stub) {
+            LinearGradient(colors: collection == .favorites ? Theme.bronze : Theme.midnight,
+                           startPoint: .topLeading, endPoint: .bottomTrailing)
+        }
+    }
+
+    private var subtitle: String {
+        switch collection {
+        case .bookmarks: count == 0 ? "Plätze im Saalplan zum Ausprobieren vormerken" : "Beim nächsten Besuch ausprobieren"
+        case .favorites: count == 0 ? "Der bestbewertete Platz je Saal erscheint hier" : "Der beste Platz in jedem Saal"
+        }
+    }
+}
+
+/// Kino als Eintrittskarte: links Name, Ort und Eckdaten, rechts im Abschnitt die Gesamtnote.
+struct CinemaTicket: View {
+    let cinema: Cinema
+    private let stub: CGFloat = 92
+
+    var body: some View {
+        HStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(cinema.city.isEmpty ? "KINO" : cinema.city.uppercased())
+                    .font(.caption2.weight(.semibold))
+                    .tracking(2)
+                    .foregroundStyle(Theme.gold)
+                Text(cinema.name)
+                    .font(.system(.title2, design: .serif).bold())
+                    .foregroundStyle(.white)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
+                HStack(spacing: 12) {
+                    Label(cinema.halls.count == 1 ? "1 Saal" : "\(cinema.halls.count) Säle", systemImage: "film")
+                    let marks = cinema.halls.map { $0.bookmarks.count }.reduce(0, +)
+                    if marks > 0 {
+                        Label("\(marks)", systemImage: "bookmark.fill")
+                    }
+                }
+                .font(.caption)
+                .foregroundStyle(.white.opacity(0.75))
+                if !cinema.snackTip.isEmpty {
+                    Label(cinema.snackTip, systemImage: "popcorn.fill")
+                        .font(.caption)
+                        .foregroundStyle(.white.opacity(0.85))
+                        .lineLimit(1)
+                }
+            }
+            .padding(.leading, 18)
+            .padding(.trailing, 14)
+            .padding(.vertical, 16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            TicketStub(value: cinema.overall?.scoreText, caption: cinema.overall == nil ? "OFFEN" : "NOTE")
+                .frame(width: stub)
+        }
+        .frame(minHeight: 128)
+        .ticket(stub: stub) {
+            LinearGradient(colors: [Theme.velvet, Theme.velvetDark], startPoint: .topLeading, endPoint: .bottomTrailing)
+            if let data = cinema.photoData, let image = UIImage(data: data) {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .clipped()
+                LinearGradient(colors: [.black.opacity(0.85), .black.opacity(0.35)],
+                               startPoint: .leading, endPoint: .trailing)
+            }
+        }
+    }
+}
+
+// MARK: - Vorgemerkte Plätze
+
+struct BookmarkItem: Identifiable {
+    let hall: Hall
+    let position: SeatPosition
+    var id: String { "\(hall.persistentModelID.hashValue)-\(position.key)" }
+}
+
+/// Alle vorgemerkten bzw. Lieblingsplätze, nach Kino gruppiert.
+struct SeatCollectionView: View {
+    let collection: SeatCollection
+    @Query(sort: \Cinema.name) private var cinemas: [Cinema]
+    @State private var selected: BookmarkItem?
+
+    var body: some View {
+        let groups = cinemas
+            .map { cinema in
+                (cinema, cinema.sortedHalls.flatMap { hall in collection.positions(in: hall).map { BookmarkItem(hall: hall, position: $0) } })
+            }
+            .filter { !$0.1.isEmpty }
+
+        List {
+            ForEach(groups, id: \.0.persistentModelID) { cinema, items in
+                Section {
+                    ForEach(items) { item in
+                        Button { selected = item } label: {
+                            HStack(spacing: 12) {
+                                if collection == .favorites {
+                                    AntlerShape().fill(Theme.gold).frame(width: 24, height: 14)
+                                } else {
+                                    Image(systemName: "bookmark.fill").foregroundStyle(Theme.bookmark)
+                                }
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(item.hall.layout.label(item.position))
+                                    Text(item.hall.name)
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                if let overall = item.hall.rating(at: item.position)?.overall {
+                                    ScoreBadge(score: overall)
+                                }
+                            }
+                        }
+                        .tint(.primary)
+                    }
+                    .onDelete(perform: collection == .bookmarks ? { offsets in
+                        offsets.forEach { items[$0].hall.setBookmarked(false, items[$0].position) }
+                    } : nil)
+                } header: {
+                    Text(cinema.city.isEmpty ? cinema.name : "\(cinema.name) · \(cinema.city)")
+                }
+            }
+        }
+        .overlay {
+            if groups.isEmpty {
+                switch collection {
+                case .bookmarks:
+                    ContentUnavailableView("Nichts vorgemerkt", systemImage: "bookmark",
+                                           description: Text("Im Saalplan einen Platz antippen und „Zum Ausprobieren vormerken“ wählen."))
+                case .favorites:
+                    ContentUnavailableView("Noch keine Lieblingsplätze", systemImage: "star",
+                                           description: Text("Sobald in einem Saal Plätze bewertet sind, wird der beste zum Lieblingsplatz."))
+                }
+            }
+        }
+        .scrollContentBackground(.hidden)
+        .background(VelvetBackdrop())
+        .navigationTitle(collection.title)
+        .sheet(item: $selected) { SeatDetailView(hall: $0.hall, position: $0.position) }
+    }
+}

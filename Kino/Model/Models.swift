@@ -9,6 +9,10 @@ final class Cinema {
     var city: String = ""
     var notes: String = ""
     var createdAt: Date = Date.now
+    /// Empfehlung für Snacks oder Getränke in diesem Kino.
+    var snackTip: String = ""
+    /// Eigenes Foto des Kinos (Fassade, Foyer …) – unabhängig von Platzfotos.
+    @Attribute(.externalStorage) var photoData: Data?
 
     @Relationship(deleteRule: .cascade, inverse: \Hall.cinema)
     var halls: [Hall] = []
@@ -60,6 +64,7 @@ final class CinemaRating {
     var atmosphere: Int = 0
     var priceValue: Int = 0
     var service: Int = 0
+    // Nicht mehr bewertet, nur für ältere Datenbestände erhalten.
     var adSelection: Int = 0
     // Ja/Nein, siehe `YesNo` (0 = offen, 1 = nein, 2 = ja)
     var hasBar: Int = 0
@@ -97,6 +102,8 @@ final class Hall {
     var notes: String = ""
     /// Screenshot des Saalplans (z. B. von der Kino-Website), aus dem das Raster erkannt wurde.
     @Attribute(.externalStorage) var planImageData: Data?
+    /// Eigenes Foto des Saals – unabhängig von Platzfotos.
+    @Attribute(.externalStorage) var photoData: Data?
     /// Vorgemerkte Plätze („beim nächsten Mal ausprobieren“), als `SeatPosition.key`.
     var bookmarkedCells: [String] = []
     var cinema: Cinema?
@@ -135,9 +142,15 @@ final class Hall {
         let layout = self.layout
         return ratingsByPosition.compactMap { position, ratings in
             guard layout.contains(position), let avg = ratings.average(for: criterion) else { return nil }
-            return SeatScore(position: position, average: avg, count: ratings.count)
+            return SeatScore(position: position, average: avg, count: ratings.count,
+                             latest: ratings.map(\.date).max() ?? .distantPast)
         }
-        .sorted { ($0.average, $0.count) > ($1.average, $1.count) }
+        .sorted { ($0.average, $0.latest) > ($1.average, $1.latest) }
+    }
+
+    /// Lieblingsplatz: bestbewerteter Platz; bei Gleichstand der zuletzt bewertete.
+    var favoriteSeat: SeatPosition? {
+        rankedSeats(by: nil).first?.position
     }
 }
 
@@ -208,6 +221,7 @@ final class HallComment {
     var sound: Int = 0
     var picture: Int = 0
     var cleanliness: Int = 0
+    var flair: Int = 0
 
     // Ja/Nein, siehe `YesNo` (0 = offen, 1 = nein, 2 = ja)
     var hasCloakroom: Int = 0

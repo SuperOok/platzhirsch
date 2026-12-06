@@ -6,6 +6,7 @@ struct SeatMapView: View {
     let layout: HallLayout
     var ratings: [SeatPosition: [SeatRating]] = [:]
     var bookmarks: Set<SeatPosition> = []
+    var favorite: SeatPosition? = nil
     var criterion: Criterion? = nil
     var selected: SeatPosition? = nil
     var isEditing: Bool = false
@@ -54,11 +55,13 @@ struct SeatMapView: View {
     private var screen: some View {
         VStack(spacing: 2) {
             Capsule()
-                .fill(.secondary.opacity(0.5))
+                .fill(isEditing ? AnyShapeStyle(.secondary.opacity(0.5)) : AnyShapeStyle(Theme.gold))
                 .frame(height: 5)
+                .shadow(color: isEditing ? .clear : Theme.gold.opacity(0.9), radius: 6)
                 .padding(.horizontal, 30)
-            Text("Leinwand")
-                .font(.caption2)
+            Text("LEINWAND")
+                .font(.caption2.weight(.semibold))
+                .tracking(2)
                 .foregroundStyle(.secondary)
         }
     }
@@ -91,10 +94,18 @@ struct SeatMapView: View {
             let score = ratings[p]?.average(for: criterion)
             let isSelected = p == selected
             let isBookmarked = bookmarks.contains(p)
+            let isFavorite = p == favorite
             Button { onTap(p) } label: {
                 SeatShape()
                     .fill(score.map(ScoreColor.color(for:)) ?? (isBookmarked ? Color.blue : Color.secondary.opacity(0.18)))
                     .overlay {
+                        if isFavorite {
+                            AntlerShape()
+                                .fill(Theme.gold)
+                                .frame(width: cellWidth * 1.5, height: cellHeight * 0.8)
+                                .shadow(color: .black.opacity(0.6), radius: 1)
+                                .offset(y: -cellHeight * 0.55)
+                        }
                         if isBookmarked {
                             Image(systemName: "bookmark.fill")
                                 .font(.system(size: cellWidth * 0.42, weight: .bold))
@@ -115,7 +126,7 @@ struct SeatMapView: View {
             .buttonStyle(.plain)
             .accessibilityLabel(layout.label(p))
             .accessibilityValue((score.map { "Bewertung \($0.scoreText) von 5" } ?? "nicht bewertet")
-                                + (isBookmarked ? ", vorgemerkt" : ""))
+                                + (isBookmarked ? ", vorgemerkt" : "") + (isFavorite ? ", Lieblingsplatz" : ""))
         } else {
             Color.clear.frame(width: cellWidth, height: cellHeight)
         }
@@ -137,6 +148,7 @@ nonisolated struct SeatShape: Shape {
 
 struct ScoreLegend: View {
     var body: some View {
+        VStack(spacing: 6) {
         HStack(spacing: 10) {
             ForEach(1...5, id: \.self) { score in
                 HStack(spacing: 3) {
@@ -145,6 +157,8 @@ struct ScoreLegend: View {
                     Text("\(score)").font(.caption2)
                 }
             }
+        }
+        HStack(spacing: 12) {
             HStack(spacing: 3) {
                 SeatShape().fill(Color.secondary.opacity(0.18))
                     .frame(width: 14, height: 13)
@@ -160,6 +174,11 @@ struct ScoreLegend: View {
                     }
                 Text("vorgemerkt").font(.caption2)
             }
+            HStack(spacing: 3) {
+                AntlerShape().fill(Theme.gold).frame(width: 18, height: 10)
+                Text("Lieblingsplatz").font(.caption2)
+            }
+        }
         }
         .foregroundStyle(.secondary)
     }

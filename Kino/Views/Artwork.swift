@@ -1,0 +1,175 @@
+import SwiftUI
+
+/// Hirschgeweih wie im App-Icon, als füllbare Form.
+nonisolated struct AntlerShape: Shape {
+    /// Geometrie der linken Hälfte im Icon-Koordinatensystem (1024 × 1024), Strichbreite je Segment.
+    private static let box = CGRect(x: 127, y: 81, width: 770, height: 415)
+
+    private static func segments() -> [(Path, CGFloat)] {
+        var main1 = Path(); main1.move(to: CGPoint(x: 430, y: 470))
+        main1.addCurve(to: CGPoint(x: 270, y: 300), control1: CGPoint(x: 380, y: 420), control2: CGPoint(x: 290, y: 380))
+        var main2 = Path(); main2.move(to: CGPoint(x: 270, y: 300))
+        main2.addCurve(to: CGPoint(x: 205, y: 120), control1: CGPoint(x: 250, y: 230), control2: CGPoint(x: 215, y: 180))
+        var brow = Path(); brow.move(to: CGPoint(x: 365, y: 405))
+        brow.addQuadCurve(to: CGPoint(x: 400, y: 300), control: CGPoint(x: 400, y: 360))
+        var mid = Path(); mid.move(to: CGPoint(x: 268, y: 305))
+        mid.addQuadCurve(to: CGPoint(x: 330, y: 180), control: CGPoint(x: 320, y: 250))
+        var crown = Path(); crown.move(to: CGPoint(x: 226, y: 185))
+        crown.addQuadCurve(to: CGPoint(x: 290, y: 95), control: CGPoint(x: 270, y: 140))
+        var back = Path(); back.move(to: CGPoint(x: 240, y: 255))
+        back.addQuadCurve(to: CGPoint(x: 140, y: 190), control: CGPoint(x: 170, y: 245))
+        return [(main1, 52), (main2, 44), (brow, 36), (mid, 32), (crown, 28), (back, 26)]
+    }
+
+    func path(in rect: CGRect) -> Path {
+        let box = Self.box
+        let scale = min(rect.width / box.width, rect.height / box.height)
+        let dx = rect.midX - box.midX * scale
+        let dy = rect.midY - box.midY * scale
+        let mirror = CGAffineTransform(a: -1, b: 0, c: 0, d: 1, tx: 1024, ty: 0)
+        let place = CGAffineTransform(a: scale, b: 0, c: 0, d: scale, tx: dx, ty: dy)
+
+        var result = Path()
+        for (segment, width) in Self.segments() {
+            let left = segment.strokedPath(StrokeStyle(lineWidth: width, lineCap: .round))
+            result = result.union(left).union(left.applying(mirror))
+        }
+        return result.applying(place)
+    }
+}
+
+/// Roter Kinosessel wie im App-Icon.
+struct Armchair: View {
+    var body: some View {
+        GeometryReader { g in
+            let w = g.size.width, h = g.size.height
+            let fabric = LinearGradient(colors: [Color(red: 0.9, green: 0.22, blue: 0.26), Color(red: 0.55, green: 0.05, blue: 0.1)],
+                                        startPoint: .top, endPoint: .bottom)
+            let arm = LinearGradient(colors: [Color(red: 0.5, green: 0.07, blue: 0.11), Color(red: 0.28, green: 0.03, blue: 0.06)],
+                                     startPoint: .top, endPoint: .bottom)
+            ZStack {
+                ForEach([0.07, 0.93], id: \.self) { x in
+                    RoundedRectangle(cornerRadius: w * 0.07)
+                        .fill(arm)
+                        .frame(width: w * 0.14, height: h * 0.54)
+                        .position(x: w * x, y: h * 0.73)
+                }
+                RoundedRectangle(cornerRadius: w * 0.17)
+                    .fill(fabric)
+                    .frame(width: w * 0.76, height: h * 0.8)
+                    .position(x: w / 2, y: h * 0.4)
+                RoundedRectangle(cornerRadius: h * 0.14)
+                    .fill(fabric)
+                    .frame(width: w * 0.84, height: h * 0.28)
+                    .position(x: w / 2, y: h * 0.86)
+                    .shadow(color: .black.opacity(0.35), radius: 1.5, y: -1)
+            }
+        }
+        .aspectRatio(524.0 / 460.0, contentMode: .fit)
+    }
+}
+
+/// Drei Kinosessel nebeneinander; der mittlere trägt Popcorn oder ein Geweih.
+struct SeatRowIllustration: View {
+    enum Accent { case popcorn, antlers }
+    let accent: Accent
+    var seatWidth: CGFloat = 30
+
+    var body: some View {
+        HStack(alignment: .bottom, spacing: seatWidth * 0.12) {
+            Armchair().frame(width: seatWidth * 0.9).opacity(0.75)
+            Armchair()
+                .frame(width: seatWidth)
+                .overlay(alignment: .top) {
+                    switch accent {
+                    case .popcorn:
+                        Image(systemName: "popcorn.fill")
+                            .font(.system(size: seatWidth * 0.75))
+                            .foregroundStyle(Theme.gold)
+                            .shadow(color: .black.opacity(0.5), radius: 1.5)
+                            .offset(y: -seatWidth * 0.45)
+                    case .antlers:
+                        AntlerShape()
+                            .fill(Theme.gold)
+                            .frame(width: seatWidth * 1.5, height: seatWidth * 0.8)
+                            .shadow(color: .black.opacity(0.4), radius: 1)
+                            .offset(y: -seatWidth * 0.62)
+                    }
+                }
+            Armchair().frame(width: seatWidth * 0.9).opacity(0.75)
+        }
+        .padding(.top, seatWidth * (accent == .antlers ? 0.62 : 0.45))
+    }
+}
+
+// MARK: - Ticket
+
+extension View {
+    /// Rahmt den Inhalt als Eintrittskarte mit Abrisskante vor dem rechten Abschnitt.
+    func ticket<Background: View>(stub: CGFloat, @ViewBuilder background: () -> Background) -> some View {
+        self
+            .background {
+                ZStack {
+                    background()
+                    HStack(spacing: 0) {
+                        Spacer()
+                        Color.black.opacity(0.3).frame(width: stub)
+                    }
+                }
+            }
+            .clipShape(TicketShape(stubWidth: stub))
+            .overlay {
+                ZStack {
+                    TicketShape(stubWidth: stub)
+                        .stroke(Theme.gold.opacity(0.35), lineWidth: 1)
+                    GeometryReader { geo in
+                        Path { p in
+                            let x = geo.size.width - stub
+                            p.move(to: CGPoint(x: x, y: 14))
+                            p.addLine(to: CGPoint(x: x, y: geo.size.height - 14))
+                        }
+                        .stroke(.white.opacity(0.35), style: StrokeStyle(lineWidth: 1.5, dash: [4, 4]))
+                    }
+                }
+            }
+            .shadow(color: .black.opacity(0.35), radius: 8, y: 4)
+            .contentShape(TicketShape(stubWidth: stub))
+    }
+}
+
+/// Abschnitt rechts auf dem Ticket: große Zahl in Gold und Beschriftung.
+struct TicketStub: View {
+    let value: String?
+    let caption: String
+    var placeholderSymbol = "star"
+
+    var body: some View {
+        VStack(spacing: 2) {
+            if let value {
+                Text(value)
+                    .font(.system(size: 30, weight: .bold, design: .serif))
+                    .foregroundStyle(Theme.gold)
+            } else {
+                Image(systemName: placeholderSymbol)
+                    .font(.title2)
+                    .foregroundStyle(Theme.gold.opacity(0.7))
+            }
+            Text(caption)
+                .font(.caption2.weight(.semibold))
+                .tracking(2)
+                .foregroundStyle(.white.opacity(0.6))
+        }
+    }
+}
+
+/// Hintergrund mit rotem Schimmer von oben – wie auf der Startseite.
+struct VelvetBackdrop: View {
+    var body: some View {
+        ZStack {
+            Color(.systemGroupedBackground)
+            LinearGradient(colors: [Theme.velvet.opacity(0.45), .clear],
+                           startPoint: .top, endPoint: .init(x: 0.5, y: 0.45))
+        }
+        .ignoresSafeArea()
+    }
+}

@@ -1,63 +1,10 @@
 import SwiftUI
 import SwiftData
 
-struct CinemaListView: View {
-    @Environment(\.modelContext) private var context
-    @Query(sort: \Cinema.name) private var cinemas: [Cinema]
-    @State private var showingAdd = false
-
-    var body: some View {
-        NavigationStack {
-            List {
-                ForEach(cinemas) { cinema in
-                    NavigationLink(value: cinema) {
-                        HStack {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(cinema.name).font(.headline)
-                                Text(subtitle(cinema))
-                                    .font(.subheadline)
-                                    .foregroundStyle(.secondary)
-                            }
-                            Spacer()
-                            if let overall = cinema.overall { ScoreBadge(score: overall) }
-                        }
-                    }
-                }
-                .onDelete { offsets in
-                    offsets.map { cinemas[$0] }.forEach(context.delete)
-                }
-            }
-            .overlay {
-                if cinemas.isEmpty {
-                    ContentUnavailableView {
-                        Label("Noch keine Kinos", systemImage: "film.stack")
-                    } description: {
-                        Text("Lieblingskinos anlegen und ihre Säle dokumentieren.")
-                    } actions: {
-                        Button("Kino hinzufügen") { showingAdd = true }
-                            .buttonStyle(.borderedProminent)
-                    }
-                }
-            }
-            .navigationTitle("Kinos")
-            .navigationDestination(for: Cinema.self) { CinemaDetailView(cinema: $0) }
-            .navigationDestination(for: Hall.self) { HallDetailView(hall: $0) }
-            .toolbar {
-                Button("Kino hinzufügen", systemImage: "plus") { showingAdd = true }
-            }
-            .sheet(isPresented: $showingAdd) { CinemaEditView(cinema: nil) }
-        }
-    }
-
-    private func subtitle(_ cinema: Cinema) -> String {
-        let halls = cinema.halls.count == 1 ? "1 Saal" : "\(cinema.halls.count) Säle"
-        return [cinema.city, halls].filter { !$0.isEmpty }.joined(separator: " · ")
-    }
-}
-
 /// „140 Plätze · 6 bewertet · 2 vorgemerkt“
-func hallSubtitle(_ hall: Hall) -> String {
+func hallSubtitle(_ hall: Hall, short: Bool = false) -> String {
     var parts = ["\(hall.layout.seatCount) Plätze"]
+    if short { return parts[0] }
     let rated = Set(hall.ratings.map(\.position)).count
     if rated > 0 { parts.append("\(rated) bewertet") }
     let marked = hall.bookmarks.count
@@ -72,70 +19,79 @@ struct CinemaDetailView: View {
     @State private var showingAddHall = false
     @State private var showingRating = false
     @State private var showingDetails = false
+    @State private var viewingPhoto: PhotoItem?
+    @State private var deletingHall: Hall?
 
     var body: some View {
         List {
-            Section("Säle") {
-                ForEach(cinema.sortedHalls) { hall in
-                    NavigationLink(value: hall) {
-                        HStack {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(hall.name)
-                                Text(hallSubtitle(hall))
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-                            Spacer()
-                            if let best = hall.rankedSeats(by: nil).first {
-                                ScoreBadge(score: best.average)
-                            }
-                        }
+            if let data = cinema.photoData, let image = UIImage(data: data) {
+                Section {
+                    Button { viewingPhoto = PhotoItem(data: data) } label: {
+                        Image(uiImage: image)
+                            .resizable()
+                            .scaledToFill()
+                            .frame(height: 190)
+                            .frame(maxWidth: .infinity)
+                            .clipped()
                     }
+                    .buttonStyle(.plain)
+                    .listRowInsets(EdgeInsets())
                 }
-                .onDelete { offsets in
-                    let halls = cinema.sortedHalls
-                    offsets.map { halls[$0] }.forEach(context.delete)
-                }
-                Button("Saal hinzufügen", systemImage: "plus") { showingAddHall = true }
             }
 
             Section {
-                if let rating = cinema.rating {
-                    DisclosureGroup(isExpanded: $showingDetails) {
-                        ForEach(rating.ratedCriteria) { c in
-                            HStack {
-                                Label(c.title, systemImage: c.symbol)
-                                Spacer()
-                                StarsDisplay(value: Double(rating[keyPath: c.keyPath]))
-                            }
-                        }
-                        ForEach(CinemaFeature.allCases) { f in
-                            let answer = rating.answer(for: f)
-                            if answer != .unknown {
-                                LabeledContent {
-                                    Text(answer.title)
-                                } label: {
-                                    Label(f.title, systemImage: f.symbol)
+                ScrollView(.horizontal) {
+                    HStack(alignment: .top, spacing: 6) {
+                        ForEach(cinema.sortedHalls) { hall in
+                            NavigationLink(value: hall) { HallDoor(hall: hall) }
+                                .buttonStyle(.plain)
+                                .contextMenu {
+                                    Button("Saal löschen", systemImage: "trash", role: .destructive) { deletingHall = hall }
                                 }
-                            }
                         }
-                        if !rating.text.isEmpty {
-                            Text(rating.text).font(.callout)
-                        }
-                    } label: {
-                        SummaryLabel(overall: rating.overall)
+                        Button { showingAddHall = true } label: { AddHallDoor() }
+                            .buttonStyle(.plain)
                     }
-                    Button("Bewertung anpassen", systemImage: "pencil") { showingRating = true }
-                } else {
-                    Button("Kino bewerten", systemImage: "star") { showingRating = true }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
                 }
+                .scrollIndicators(.hidden)
+                .cardRow()
+            } header: {
+                Text("Säle")
+            }
+
+            Section {
+                let rating = cinema.rating
+                RatingCard(
+                    hasRating: rating != nil,
+                    overall: rating?.overall,
+                    items: CinemaCriterion.allCases.map {
+                        RatingCardItem(id: $0.rawValue, title: $0.title, symbol: $0.symbol,
+                                       value: rating?[keyPath: $0.keyPath] ?? 0)
+                    },
+                    features: CinemaFeature.allCases.compactMap { f in
+                        guard let answer = rating?.answer(for: f), answer != .unknown else { return nil }
+                        return RatingFeatureItem(id: f.rawValue, title: f.title, symbol: f.symbol, answer: answer)
+                    },
+                    comment: rating?.text ?? "",
+                    date: rating?.date,
+                    emptyHint: "Filmangebot, Snacks, Sauberkeit, Atmosphäre und Service bewerten.",
+                    isExpanded: $showingDetails,
+                    rateTitle: "Kino bewerten"
+                ) { showingRating = true }
+                .cardRow()
             } header: {
                 Text("Das Kino")
-            } footer: {
-                if let rating = cinema.rating {
-                    Text("Stand \(rating.date.formatted(date: .abbreviated, time: .omitted))")
-                } else {
-                    Text("Filmangebot, Snacks, Sauberkeit, Atmosphäre, Preis-Leistung, Service und Werbung bewerten.")
+            }
+
+            if !cinema.snackTip.isEmpty {
+                Section("Snack-Empfehlung") {
+                    Label {
+                        Text(cinema.snackTip)
+                    } icon: {
+                        Image(systemName: "popcorn.fill").foregroundStyle(Theme.gold)
+                    }
                 }
             }
 
@@ -150,7 +106,10 @@ struct CinemaDetailView: View {
                 }
             }
         }
+        .scrollContentBackground(.hidden)
+        .background(VelvetBackdrop())
         .navigationTitle(cinema.name)
+        .fullScreenCover(item: $viewingPhoto) { PhotoViewer(data: $0.data) }
         .toolbar {
             Button("Bearbeiten") { showingEdit = true }
         }
@@ -159,22 +118,12 @@ struct CinemaDetailView: View {
         .sheet(isPresented: $showingRating) {
             CinemaRatingEditView(cinema: cinema, rating: cinema.rating)
         }
-    }
-}
-
-/// Kopfzeile einer zusammengefassten Bewertung: „Gesamt“ mit Sternen.
-struct SummaryLabel: View {
-    let overall: Double?
-
-    var body: some View {
-        HStack {
-            Label("Gesamt", systemImage: "star")
-            Spacer()
-            if let overall {
-                StarsDisplay(value: overall)
-            } else {
-                Text("nur Kommentar").font(.caption).foregroundStyle(.secondary)
-            }
+        .confirmationDialog("„\(deletingHall?.name ?? "")“ löschen?",
+                            isPresented: Binding { deletingHall != nil } set: { if !$0 { deletingHall = nil } },
+                            titleVisibility: .visible, presenting: deletingHall) { hall in
+            Button("Löschen", role: .destructive) { context.delete(hall) }
+        } message: { _ in
+            Text("Saalplan, Bewertungen und Vormerkungen dieses Saals werden mit gelöscht.")
         }
     }
 }
@@ -266,12 +215,22 @@ struct CinemaEditView: View {
     @State private var name = ""
     @State private var city = ""
     @State private var notes = ""
+    @State private var snackTip = ""
+    @State private var photoData: Data?
 
     var body: some View {
         NavigationStack {
             Form {
                 TextField("Name", text: $name)
                 TextField("Ort", text: $city)
+                Section {
+                    TextField("z. B. Karamell-Popcorn, halb/halb", text: $snackTip, axis: .vertical)
+                        .lineLimit(1...4)
+                } header: {
+                    Label("Snack-Empfehlung", systemImage: "popcorn")
+                }
+                SeatPhotoSection(photoData: $photoData,
+                                 footer: "Foto vom Kino, z. B. Fassade oder Foyer – erscheint auf dem Ticket der Startseite.")
                 Section("Notizen") {
                     TextField("Parken, Bar, Besonderheiten …", text: $notes, axis: .vertical)
                         .lineLimit(3...8)
@@ -293,6 +252,8 @@ struct CinemaEditView: View {
                     name = cinema.name
                     city = cinema.city
                     notes = cinema.notes
+                    snackTip = cinema.snackTip
+                    photoData = cinema.photoData
                 }
             }
         }
@@ -307,6 +268,8 @@ struct CinemaEditView: View {
         target.name = name.trimmingCharacters(in: .whitespaces)
         target.city = city
         target.notes = notes
+        target.snackTip = snackTip.trimmingCharacters(in: .whitespacesAndNewlines)
+        if target.photoData != photoData { target.photoData = photoData }
         dismiss()
     }
 }

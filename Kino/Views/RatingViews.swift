@@ -8,6 +8,7 @@ struct SeatDetailView: View {
 
     @State private var editing = false
     @State private var viewing: PhotoItem?
+    @State private var showingDetails = true
 
     var body: some View {
         let rating = hall.rating(at: position)
@@ -32,6 +33,18 @@ struct SeatDetailView: View {
                     }
                 }
 
+                if hall.favoriteSeat == position {
+                    Section {
+                        HStack(spacing: 12) {
+                            AntlerShape().fill(Theme.gold).frame(width: 32, height: 18)
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text("Lieblingsplatz").font(.headline).foregroundStyle(Theme.gold)
+                                Text("Der bestbewertete Platz in diesem Saal").font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                }
+
                 Section {
                     Button {
                         withAnimation { hall.setBookmarked(!bookmarked, position) }
@@ -43,41 +56,26 @@ struct SeatDetailView: View {
                 }
 
                 Section {
-                    if let rating {
-                        HStack {
-                            Text("Gesamt").font(.headline)
-                            Spacer()
-                            if let overall = rating.overall { ScoreBadge(score: overall) }
-                        }
-                        ForEach(Criterion.allCases) { c in
-                            HStack {
-                                Label(c.title, systemImage: c.symbol)
-                                Spacer()
-                                let v = rating.value(for: c)
-                                if v > 0 {
-                                    StarsDisplay(value: Double(v))
-                                } else {
-                                    Text("–").foregroundStyle(.secondary)
-                                }
-                            }
-                        }
-                        if !rating.comment.isEmpty {
-                            Text(rating.comment).font(.callout)
-                        }
-                        Button("Bewertung anpassen", systemImage: "pencil") { editing = true }
-                    } else {
-                        Text("Dieser Platz wurde noch nicht bewertet.")
-                            .foregroundStyle(.secondary)
-                        Button("Platz bewerten", systemImage: "star") { editing = true }
-                    }
+                    RatingCard(
+                        hasRating: rating != nil,
+                        overall: rating?.overall,
+                        items: Criterion.allCases.map {
+                            RatingCardItem(id: $0.rawValue, title: $0.title, symbol: $0.symbol,
+                                           value: rating?.value(for: $0) ?? 0)
+                        },
+                        comment: rating?.comment ?? "",
+                        date: rating?.date,
+                        emptyHint: "Sicht, Komfort, Beinfreiheit, Jacken- und Snackablage, Abstand bewerten.",
+                        isExpanded: $showingDetails,
+                        rateTitle: "Platz bewerten"
+                    ) { editing = true }
+                    .cardRow()
                 } header: {
                     Text(hall.cinema.map { "\($0.name) · \(hall.name)" } ?? hall.name)
-                } footer: {
-                    if let rating {
-                        Text("Stand \(rating.date.formatted(date: .abbreviated, time: .omitted))")
-                    }
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background(VelvetBackdrop())
             .navigationTitle(hall.layout.label(position))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

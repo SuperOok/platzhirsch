@@ -20,6 +20,7 @@ enum ImageProcessing {
 /// Foto-Abschnitt für Formulare: Kamera, Fotomediathek, Vorschau, Entfernen.
 struct SeatPhotoSection: View {
     @Binding var photoData: Data?
+    var footer = "Empfehlung: vom Platz aus mit Blick auf die Leinwand fotografieren – so lässt sich die Sicht später vergleichen."
     @State private var pickerItem: PhotosPickerItem?
     @State private var showingCamera = false
 
@@ -46,7 +47,7 @@ struct SeatPhotoSection: View {
         } header: {
             Text("Foto")
         } footer: {
-            Text("Empfehlung: vom Platz aus mit Blick auf die Leinwand fotografieren – so lässt sich die Sicht später vergleichen.")
+            Text(footer)
         }
         .onChange(of: pickerItem) { _, item in
             guard let item else { return }

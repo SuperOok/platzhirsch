@@ -24,6 +24,8 @@ nonisolated struct SeatScore: Identifiable {
     let position: SeatPosition
     let average: Double
     let count: Int
+    /// Zeitpunkt der jüngsten Bewertung – entscheidet bei Gleichstand.
+    let latest: Date
     var id: SeatPosition { position }
 }
 
@@ -149,7 +151,7 @@ extension Double {
 
 /// Mit Sternen bewertete Themen einer Saal-Bewertung.
 nonisolated enum HallTopic: String, CaseIterable, Identifiable {
-    case climate, sound, picture, cleanliness
+    case climate, sound, picture, cleanliness, flair
 
     var id: String { rawValue }
 
@@ -159,6 +161,7 @@ nonisolated enum HallTopic: String, CaseIterable, Identifiable {
         case .sound: "Sound"
         case .picture: "Bild & Leinwand"
         case .cleanliness: "Sauberkeit"
+        case .flair: "Ambiente"
         }
     }
 
@@ -168,6 +171,7 @@ nonisolated enum HallTopic: String, CaseIterable, Identifiable {
         case .sound: "speaker.wave.3"
         case .picture: "tv"
         case .cleanliness: "sparkles"
+        case .flair: "paintpalette"
         }
     }
 
@@ -177,6 +181,7 @@ nonisolated enum HallTopic: String, CaseIterable, Identifiable {
         case .sound: "Klarheit, Lautstärke, Bass"
         case .picture: "Schärfe, Helligkeit, Leinwandgröße"
         case .cleanliness: "Boden, Sitze, Müll im Saal"
+        case .flair: "Gestaltung, Licht, Vorhang – wie wirkt der Saal?"
         }
     }
 
@@ -186,6 +191,7 @@ nonisolated enum HallTopic: String, CaseIterable, Identifiable {
         case .sound: \.sound
         case .picture: \.picture
         case .cleanliness: \.cleanliness
+        case .flair: \.flair
         }
     }
 }
@@ -242,7 +248,7 @@ nonisolated enum YesNo: Int, CaseIterable, Identifiable {
 
 /// Kriterien für die Bewertung eines ganzen Kinos.
 nonisolated enum CinemaCriterion: String, CaseIterable, Identifiable {
-    case filmSelection, snacks, cleanliness, atmosphere, priceValue, service, adSelection
+    case filmSelection, snacks, cleanliness, atmosphere, service
 
     var id: String { rawValue }
 
@@ -252,9 +258,7 @@ nonisolated enum CinemaCriterion: String, CaseIterable, Identifiable {
         case .snacks: "Snackangebot"
         case .cleanliness: "Sauberkeit"
         case .atmosphere: "Atmosphäre"
-        case .priceValue: "Preis-Leistung"
         case .service: "Service"
-        case .adSelection: "Werbeauswahl"
         }
     }
 
@@ -264,9 +268,7 @@ nonisolated enum CinemaCriterion: String, CaseIterable, Identifiable {
         case .snacks: "popcorn"
         case .cleanliness: "sparkles"
         case .atmosphere: "theatermasks"
-        case .priceValue: "eurosign.circle"
         case .service: "person.crop.circle.badge.checkmark"
-        case .adSelection: "megaphone"
         }
     }
 
@@ -275,10 +277,8 @@ nonisolated enum CinemaCriterion: String, CaseIterable, Identifiable {
         case .filmSelection: "Auswahl, Originalfassungen, Programmkino"
         case .snacks: "Auswahl, Qualität, Preise"
         case .cleanliness: "Foyer, Toiletten, Treppen"
-        case .atmosphere: "Ambiente, Einrichtung, Publikum"
-        case .priceValue: "Ticketpreise, Rabatttage, Gegenwert"
+        case .atmosphere: "Stimmung, Foyer, Publikum"
         case .service: "Freundlichkeit, Kasse, Einlass"
-        case .adSelection: "Länge und Art der Werbung vor dem Film"
         }
     }
 
@@ -288,9 +288,7 @@ nonisolated enum CinemaCriterion: String, CaseIterable, Identifiable {
         case .snacks: \.snacks
         case .cleanliness: \.cleanliness
         case .atmosphere: \.atmosphere
-        case .priceValue: \.priceValue
         case .service: \.service
-        case .adSelection: \.adSelection
         }
     }
 }
