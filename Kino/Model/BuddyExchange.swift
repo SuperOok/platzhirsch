@@ -217,21 +217,37 @@ enum BuddyExchange {
                 let hall = v.hallName.flatMap { name in hallsByName[fold(name)] ?? cinema.halls.first { fold($0.name) == fold(name) } }
 
                 // Gemeinsamer Besuch (Buddy war bzw. ist dabei): beim Empfänger ein eigener Besuch.
-                // Geplant → mit Erinnerung; schon vorbei → unter „Bewertung offen“, damit er selbst bewertet.
+                // Geplant → unter „Geplante Kinobesuche“ mit Erinnerung; schon besucht → unter „Gesehene Filme“.
                 if v.withBuddy == true, let shared = v.sharedID {
                     let existing = try context.fetch(FetchDescriptor<Visit>(predicate: #Predicate { $0.sharedID == shared && !$0.byBuddy })).first
-                    if existing == nil || (existing!.planned && v.planned == true) {
-                        let visit = existing ?? Visit(date: v.date, movieTitle: v.movieTitle)
-                        if existing == nil { context.insert(visit) }
-                        visit.date = v.date
-                        if !v.movieTitle.isEmpty { visit.movieTitle = v.movieTitle }
+                    let isPlanned = v.planned == true
+                    if let existing {
+                        if existing.planned {
+                            if isPlanned {
+                                // Termin, Film oder Plätze können sich geändert haben.
+                                existing.date = v.date
+                                if !v.movieTitle.isEmpty { existing.movieTitle = v.movieTitle }
+                                existing.seatKeys = v.seatKeys
+                                existing.hall = hall
+                                summary.plannedTogether += 1
+                                Task { await VisitReminder.schedule(existing) }
+                            } else if v.date <= .now {
+                                // Beim Buddy schon besucht: hier ebenfalls als gesehen einordnen.
+                                existing.planned = false
+                                VisitReminder.cancel(existing)
+                                summary.visitedTogether += 1
+                            }
+                        }
+                    } else {
+                        let visit = Visit(date: v.date, movieTitle: v.movieTitle)
+                        context.insert(visit)
                         visit.seatKeys = v.seatKeys
-                        visit.planned = true
+                        visit.planned = isPlanned
                         visit.withBuddy = true
                         visit.sharedID = shared
                         visit.cinema = cinema
                         visit.hall = hall
-                        if v.planned == true {
+                        if isPlanned {
                             summary.plannedTogether += 1
                             Task { await VisitReminder.schedule(visit) }
                         } else {

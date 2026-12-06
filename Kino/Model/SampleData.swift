@@ -21,11 +21,18 @@ enum SampleData {
         }
     }
 
+    /// Relative Pfade beziehen sich auf den Dokumente-Ordner der App (für Dateien, die per
+    /// `devicectl device copy to` aufs Gerät kopiert wurden).
+    private static func resolve(_ path: String) -> URL {
+        if path.hasPrefix("/") { return URL(fileURLWithPath: path) }
+        return URL.documentsDirectory.appending(path: path)
+    }
+
     /// Testhilfe: Start mit `-importBuddyPackage <Pfad>` liest ein Kino-Paket ein.
     static func importBuddyPackageIfRequested(_ context: ModelContext) {
         let args = ProcessInfo.processInfo.arguments
         guard let i = args.firstIndex(of: "-importBuddyPackage"), i + 1 < args.count,
-              let package = try? BuddyExchange.readFile(URL(fileURLWithPath: args[i + 1])) else { return }
+              let package = try? BuddyExchange.readFile(resolve(args[i + 1])) else { return }
         if let summary = try? BuddyExchange.importPackage(package, into: context), !summary.sender.isEmpty {
             UserDefaults.standard.set(summary.sender, forKey: "buddyName")
         }

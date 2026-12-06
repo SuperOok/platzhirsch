@@ -566,9 +566,11 @@ struct PlannedVisitsRoute: Hashable {}
 
 /// Geplante Kinobesuche: anstehende zuerst; vorbei, aber noch unbewertet, oben mit Hinweis.
 struct PlannedVisitsView: View {
+    @Environment(\.modelContext) private var context
     @Query(filter: #Predicate<Visit> { $0.planned }, sort: \Visit.date) private var visits: [Visit]
     @State private var capturing = false
     @State private var rating: Visit?
+    @State private var deleting: Visit?
 
     var body: some View {
         let due = visits.filter { VisitReminder.isDue($0) }
@@ -588,9 +590,13 @@ struct PlannedVisitsView: View {
                         }
                         .buttonStyle(.plain)
                         .cardRow()
+                        .swipeActions { deleteAction(visit) }
+                        .contextMenu { deleteMenu(visit) }
                     }
                 } header: {
                     Text("Bewertung offen")
+                } footer: {
+                    Text("Zum Löschen nach links wischen oder lange drücken.")
                 }
             }
             if !upcoming.isEmpty {
@@ -607,6 +613,8 @@ struct PlannedVisitsView: View {
                         }
                         .buttonStyle(.plain)
                         .cardRow()
+                        .swipeActions { deleteAction(visit) }
+                        .contextMenu { deleteMenu(visit) }
                     }
                 } header: {
                     Text("Demnächst")
@@ -628,6 +636,16 @@ struct PlannedVisitsView: View {
             }
         }
         .navigationTitle("Geplante Kinobesuche")
+        .confirmationDialog("„\(deleting?.movieTitle.isEmpty == false ? deleting!.movieTitle : "Kinobesuch")“ löschen?",
+                            isPresented: Binding { deleting != nil } set: { if !$0 { deleting = nil } },
+                            titleVisibility: .visible, presenting: deleting) { visit in
+            Button("Löschen", role: .destructive) {
+                VisitReminder.cancel(visit)
+                context.delete(visit)
+            }
+        } message: { _ in
+            Text("Der Besuch und seine Erinnerung werden entfernt. Bewertungen von Platz, Saal und Kino bleiben erhalten.")
+        }
         .toolbar {
             Button("Ticket erfassen", systemImage: "ticket") { capturing = true }
         }
@@ -639,6 +657,16 @@ struct PlannedVisitsView: View {
                     .navigationBarTitleDisplayMode(.inline)
             }
         }
+    }
+}
+
+extension PlannedVisitsView {
+    private func deleteAction(_ visit: Visit) -> some View {
+        Button("Löschen", systemImage: "trash", role: .destructive) { deleting = visit }
+    }
+
+    private func deleteMenu(_ visit: Visit) -> some View {
+        Button("Besuch löschen", systemImage: "trash", role: .destructive) { deleting = visit }
     }
 }
 
@@ -1052,7 +1080,7 @@ struct BuddyCompanionToggle: View {
             if isOn {
                 Text(planned
                      ? "Kommt mit dem nächsten Kino-Paket auch bei \(BuddySettings.name) als geplanter Besuch an."
-                     : "Kommt mit dem nächsten Kino-Paket auch bei \(BuddySettings.name) an – dort zum Bewerten.")
+                     : "Kommt mit dem nächsten Kino-Paket auch bei \(BuddySettings.name) unter „Gesehene Filme“ an.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
