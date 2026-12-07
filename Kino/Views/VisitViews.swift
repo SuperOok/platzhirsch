@@ -373,6 +373,32 @@ struct VisitCaptureView: View {
         guard let key, !key.isEmpty else { return nil }
         return cinema.halls.first { $0.name.uppercased() == name.uppercased() }
             ?? cinema.halls.first { $0.name.split(separator: " ").last.map { String($0).uppercased() } == key }
+            ?? fuzzyHall(name, in: cinema)
+    }
+
+    /// Saalnamen wie „Truffaut“ trotz Lesefehler finden („Ruffaut“): höchstens ein Buchstabe Unterschied.
+    private func fuzzyHall(_ name: String, in cinema: Cinema) -> Hall? {
+        func fold(_ s: String) -> [Character] {
+            Array(s.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current).filter(\.isLetter))
+        }
+        let target = fold(name)
+        guard target.count >= 4 else { return nil }
+        return cinema.halls.first { hall in
+            let candidate = fold(hall.name)
+            return candidate.count >= 4 && Self.editDistance(candidate, target) <= 1
+        }
+    }
+
+    private static func editDistance(_ a: [Character], _ b: [Character]) -> Int {
+        var previous = Array(0...b.count)
+        for (i, ca) in a.enumerated() {
+            var current = [i + 1]
+            for (j, cb) in b.enumerated() {
+                current.append(min(previous[j + 1] + 1, current[j] + 1, previous[j] + (ca == cb ? 0 : 1)))
+            }
+            previous = current
+        }
+        return previous[b.count]
     }
 
     // MARK: Sichern

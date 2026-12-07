@@ -102,7 +102,24 @@ nonisolated enum TicketReader {
             }
         }
 
+        // Spaltenform ohne Wert in derselben Zeile: „Tisch  Platz  Preis“ darüber, „1  4  4.00 Eur“ darunter.
+        if info.seatNumbers.isEmpty { tableSeats(lines, into: &info) }
+
         info.date = date(in: joined)
+
+        // Typischer Aufbau gedruckter Tickets: Filmtitel, darunter Datum und Uhrzeit, darunter der Saal
+        // („Das Flüstern der Wälder“ / „09.03.26 19:45 Uhr“ / „Truffaut“).
+        var positionalTitle: String?
+        if let dateIndex = lines.firstIndex(where: { isDateLine($0.text) }) {
+            if dateIndex > 0, !used.contains(dateIndex - 1), isTitleCandidate(lines[dateIndex - 1].text) {
+                positionalTitle = lines[dateIndex - 1].text
+                used.insert(dateIndex - 1)
+            }
+            if info.hallName == nil, dateIndex + 1 < lines.count, isHallCandidate(lines[dateIndex + 1].text) {
+                info.hallName = tidyTitle(lines[dateIndex + 1].text)
+                used.insert(dateIndex + 1)
+            }
+        }
 
         // Filmtitel mit Beschriftung („Vorstellung: Sneak Preview | FSK 16“, „Film: …“) hat Vorrang.
         if let m = firstMatch(#"(?im)^\s*(?:vorstellung|film|filmtitel|titel|movie|veranstaltung)\s*:\s*(.+)$"#, in: joined) {
@@ -116,20 +133,79 @@ nonisolated enum TicketReader {
             }
         }
 
-        // Sonst: größte Schrift unter den Zeilen, die nichts anderes beschreiben.
-        let noise = #"(?i)(reihe|platz|sitz|saal|kino\s*\d|ticket|eintritt|karte|erwachsen|kind|ermäßig|preis|eur|€|mwst|ust|steuer|www|http|\.de\b|kasse|datum|uhr|beginn|einlass|vorstellung|bon|beleg|nr\.|str\.|straße|tel|danke|viel spa|fsk|ab \d+|loge|parkett|rang|online|barcode|vielen|\brow\b|\bseat|\bscreen\b)"#
-        let candidates = lines.enumerated().filter { i, line in
-            let t = line.text.trimmingCharacters(in: .whitespaces)
-            guard !used.contains(i), t.count >= 2 else { return false }
-            if t.range(of: noise, options: .regularExpression) != nil { return false }
-            if t.hasSuffix("...") || t.hasSuffix("…") { return false }   // abgeschnittene Betreffzeilen
-            let digits = t.filter(\.isNumber).count
-            return Double(digits) / Double(t.count) < 0.3 && t.filter(\.isLetter).count >= 3
+        if let positionalTitle {
+            info.movieTitle = tidyTitle(positionalTitle)
+            return info
         }
+
+        // Sonst: größte Schrift unter den Zeilen, die nichts anderes beschreiben.
+        let candidates = lines.enumerated().filter { i, line in !used.contains(i) && isTitleCandidate(line.text) }
         if let best = candidates.max(by: { ($0.element.height, $0.element.text.count) < ($1.element.height, $1.element.text.count) }) {
             info.movieTitle = tidyTitle(best.element.text)
         }
         return info
+    }
+
+    private static let noise = #"(?i)(reihe|platz|sitz|saal|kino\s*\d|ticket|eintritt|karte|erwachsen|kind|ermäßig|preis|eur|€|mwst|ust|steuer|www|http|\.de\b|kasse|datum|uhr|beginn|einlass|vorstellung|bon|beleg|nr\.|str\.|straße|tel|danke|viel spa|fsk|ab \d+|loge|parkett|rang|online|barcode|vielen|\brow\b|\bseat|\bscreen\b|\bdruck\b|\btisch\b|gültig|aufbewahren|filmtheater)"#
+
+    /// Zeile, die als Filmtitel in Frage kommt: keine Beschriftung, kaum Ziffern.
+    private static func isTitleCandidate(_ text: String) -> Bool {
+        let t = text.trimmingCharacters(in: .whitespaces)
+        guard t.count >= 2 else { return false }
+        if t.range(of: noise, options: .regularExpression) != nil { return false }
+        if t.hasSuffix("...") || t.hasSuffix("…") { return false }   // abgeschnittene Betreffzeilen
+        let digits = t.filter(\.isNumber).count
+        return Double(digits) / Double(t.count) < 0.3 && t.filter(\.isLetter).count >= 3
+    }
+
+    /// Kurzer Name ohne Ziffern direkt unter dem Datum, z. B. „Truffaut“ oder „Kino 2“.
+    private static func isHallCandidate(_ text: String) -> Bool {
+        let t = text.trimmingCharacters(in: .whitespaces)
+        guard (3...24).contains(t.count), t.filter(\.isLetter).count >= 3 else { return false }
+        if t.range(of: noise, options: .regularExpression) != nil { return false }
+        if t.range(of: #"(?i)^(platz|sitz|preis|reihe|row|seat|tisch|loge|parkett)\b"#, options: .regularExpression) != nil { return false }
+        return t.split(separator: " ").count <= 3 && t.filter(\.isNumber).count <= 2
+    }
+
+    /// Zeile mit Datum und Uhrzeit („09.03.26 19:45 Uhr“).
+    private static func isDateLine(_ text: String) -> Bool {
+        text.range(of: #"\b[0-3]?[0-9]\.\s?[01]?[0-9]\.(?:\s?(?:20)?[0-9]{2})?.*\b([01]?[0-9]|2[0-3])[:.][0-5][0-9]\b"#,
+                   options: .regularExpression) != nil
+    }
+
+    /// Plätze aus einer Tabelle: Überschriften („Tisch“, „Reihe“, „Platz“, „Preis“) in eigenen Zeilen,
+    /// Werte darunter. Der Preis wird erkannt und übersprungen; bei zwei Zahlen ist die erste die Reihe
+    /// bzw. der Tisch, die zweite der Platz.
+    private static func tableSeats(_ lines: [Line], into info: inout TicketInfo) {
+        let labels = lines.map { $0.text.trimmingCharacters(in: .whitespaces).lowercased() }
+        guard let seatIndex = labels.firstIndex(where: { ["platz", "sitz", "sitzplatz", "seat"].contains($0) }) else { return }
+        // Überschriften sind kurze Wörter ohne Ziffern rund um „Platz“ (OCR verliert gern Anfangsbuchstaben: „sch“).
+        func isHeader(_ i: Int) -> Bool {
+            let l = labels[i]
+            return (2...9).contains(l.count) && l.allSatisfy(\.isLetter)
+        }
+        var start = seatIndex, end = seatIndex
+        while start > 0, isHeader(start - 1) { start -= 1 }
+        while end + 1 < labels.count, isHeader(end + 1) { end += 1 }
+        let headers = labels[start...end]
+        let rowWords = ["reihe", "tisch", "row", "rh"]
+        let hasRow = headers.contains { h in rowWords.contains { $0 == h || ($0.hasSuffix(h) && h.count >= 2) } }
+
+        // Werte: Zahlen in den folgenden Zeilen, Preise („4.00 Eur“, „12,50 €“) ausgenommen.
+        var numbers: [Int] = []
+        for line in lines[(end + 1)...].prefix(4) {
+            let withoutPrice = line.text.replacingOccurrences(of: #"(?i)\d+[.,]\d{2}\s*(eur|€)?"#, with: " ", options: .regularExpression)
+            let tokens = withoutPrice.split(whereSeparator: { !$0.isNumber })
+            guard !tokens.isEmpty || withoutPrice != line.text else { break }
+            numbers += tokens.compactMap { Int($0) }.filter { $0 < 1000 }
+            if numbers.count >= 2 { break }
+        }
+        if hasRow, numbers.count >= 2 {
+            info.rowLabel = String(numbers[0])
+            info.seatNumbers = [numbers[1]]
+        } else if let seat = numbers.first {
+            info.seatNumbers = [seat]
+        }
     }
 
     // MARK: - Datum
@@ -213,6 +289,8 @@ nonisolated enum TicketReader {
         let t = s.trimmingCharacters(in: .whitespaces)
         // Titel in Großbuchstaben lesbarer machen.
         if t == t.uppercased(), t.count > 3 { return t.capitalized(with: Locale(identifier: "de_DE")) }
+        // Erster Buchstabe groß („ruffaut“ → „Ruffaut“).
+        if let first = t.first, first.isLowercase { return first.uppercased() + t.dropFirst() }
         return t
     }
 

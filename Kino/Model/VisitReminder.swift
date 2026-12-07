@@ -56,14 +56,21 @@ final class ReminderRouter: NSObject, UNUserNotificationCenterDelegate {
     static let shared = ReminderRouter()
     var pendingVisitID: String?
 
+    // Varianten mit Completion-Handler statt async: Die async-Varianten melden das Ende nicht auf dem
+    // Hauptthread, worauf UIKit beim Öffnen aus einer Mitteilung mit einer Assertion abbricht.
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
-                                            didReceive response: UNNotificationResponse) async {
+                                            didReceive response: UNNotificationResponse,
+                                            withCompletionHandler completionHandler: @escaping @Sendable () -> Void) {
         let id = response.notification.request.content.userInfo["visit"] as? String
-        await MainActor.run { self.pendingVisitID = id }
+        DispatchQueue.main.async {
+            MainActor.assumeIsolated { self.pendingVisitID = id }
+            completionHandler()
+        }
     }
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
-                                            willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
-        [.banner, .sound]
+                                            willPresent notification: UNNotification,
+                                            withCompletionHandler completionHandler: @escaping @Sendable (UNNotificationPresentationOptions) -> Void) {
+        completionHandler([.banner, .sound])
     }
 }

@@ -14,11 +14,14 @@ enum SampleData {
         upcoming.seatKeys = ["8:6", "8:7"]
         let due = Visit(date: .now.addingTimeInterval(-4 * 3600), movieTitle: "Zoomania 2")
         due.planned = true
+        due.reminderID = "sample-due"   // zum Testen der Mitteilung: simctl push mit {"visit": "sample-due"}
         for v in [upcoming, due] {
             context.insert(v)
             v.cinema = cinema
             v.hall = cinema.halls.first
         }
+        // Wie beim Erfassen: Erinnerung einplanen (fragt dabei nach der Erlaubnis für Mitteilungen).
+        Task { await VisitReminder.schedule(upcoming) }
     }
 
     /// Relative Pfade beziehen sich auf den Dokumente-Ordner der App (für Dateien, die per
