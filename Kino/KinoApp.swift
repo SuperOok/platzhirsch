@@ -39,9 +39,15 @@ struct ContentView: View {
     @State private var reminderVisit: Visit?
     @State private var cloud = BuddyCloud.shared
     @Environment(\.scenePhase) private var scenePhase
+    @State private var showsIntro = true
 
     var body: some View {
         CinemaListView()
+            .overlay {
+                if showsIntro {
+                    LaunchIntroView { showsIntro = false }
+                }
+            }
             .preferredColorScheme(appearance.colorScheme)
             .task { RatingConsolidation.run(context) }
             .onChange(of: router.pendingVisitID, initial: true) { _, id in

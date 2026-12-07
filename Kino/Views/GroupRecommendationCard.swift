@@ -40,7 +40,7 @@ struct GroupRecommendationCard: View {
                     .foregroundStyle(.white.opacity(0.6))
             } else {
                 SeatMapView(layout: layout, ratings: hall.ratingsByPosition(perspective),
-                            highlighted: Set(selected?.seats ?? [])) { _ in }
+                            highlighted: Set(selected?.seats ?? []), hatchesBuddyOnly: perspective == .both) { _ in }
                     .allowsHitTesting(false)
                     .frame(maxWidth: .infinity)
                     .accessibilityHidden(true)

@@ -25,11 +25,11 @@ struct HallDetailView: View {
             Section {
                 VStack(spacing: 12) {
                     SeatMapView(layout: layout, ratings: hall.ratingsByPosition(perspective), bookmarks: Set(hall.bookmarks),
-                                favorite: favorite, criterion: criterion) {
+                                favorite: favorite, criterion: criterion, hatchesBuddyOnly: perspective == .both) {
                         selectedSeat = $0
                     }
                     .frame(maxWidth: .infinity)
-                    ScoreLegend(kinds: layout.usedKinds)
+                    ScoreLegend(kinds: layout.usedKinds, showsBuddyOnly: perspective == .both)
                         .frame(maxWidth: .infinity)
                     if hasBuddy {
                         VStack(alignment: .leading, spacing: 6) {

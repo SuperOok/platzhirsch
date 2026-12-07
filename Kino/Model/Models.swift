@@ -187,7 +187,7 @@ final class Hall {
     func rankedSeats(by criterion: Criterion?, perspective: Perspective = .me) -> [SeatScore] {
         let layout = self.layout
         return ratingsByPosition(perspective).compactMap { position, ratings in
-            guard layout.contains(position), let avg = ratings.average(for: criterion) else { return nil }
+            guard layout.contains(position), let avg = ratings.seatScore(for: criterion)?.value else { return nil }
             return SeatScore(position: position, average: avg, count: ratings.count,
                              latest: ratings.map(\.date).max() ?? .distantPast)
         }
@@ -264,6 +264,20 @@ nonisolated extension Array where Element == SeatRating {
         }
         guard !values.isEmpty else { return nil }
         return values.reduce(0, +) / Double(values.count)
+    }
+
+    /// Note eines Platzes über beide Personen: Haben beide bewertet, zählen der eigene Durchschnitt und der
+    /// des Buddys je zur Hälfte (unabhängig davon, wie oft jemand bewertet hat). `buddyOnly` ist gesetzt,
+    /// wenn nur der Buddy den Platz bewertet hat.
+    func seatScore(for criterion: Criterion?) -> (value: Double, buddyOnly: Bool)? {
+        let own = filter { !$0.byBuddy }.average(for: criterion)
+        let buddy = filter(\.byBuddy).average(for: criterion)
+        switch (own, buddy) {
+        case let (o?, b?): return ((o + b) / 2, false)
+        case let (o?, nil): return (o, false)
+        case let (nil, b?): return (b, true)
+        default: return nil
+        }
     }
 }
 

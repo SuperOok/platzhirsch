@@ -12,6 +12,8 @@ struct SeatMapView: View {
     /// Weitere hervorgehobene Plätze, z. B. eine Gruppenempfehlung.
     var highlighted: Set<SeatPosition> = []
     var isEditing: Bool = false
+    /// Ansicht „Beide“: Plätze, die nur der Buddy bewertet hat, schraffiert zeigen.
+    var hatchesBuddyOnly: Bool = false
     /// Feste Sitzbreite ohne Scrollen – für gerenderte Bilder (Platzkarte).
     var fixedCellWidth: CGFloat? = nil
     var onTap: (SeatPosition) -> Void
@@ -141,14 +143,14 @@ struct SeatMapView: View {
     private func cell(_ p: SeatPosition) -> some View {
         let isSeat = layout.isSeat(p)
         if isSeat {
-            let score = ratings[p]?.average(for: criterion)
+            let seatScore = ratings[p]?.seatScore(for: criterion)
+            let score = seatScore?.value
             let isSelected = p == selected || highlighted.contains(p)
             let kind = layout.kinds(at: p).first
             let isBookmarked = bookmarks.contains(p)
             let isFavorite = p == favorite
             Button { onTap(p) } label: {
-                SeatShape()
-                    .fill(score.map(ScoreColor.color(for:)) ?? (isBookmarked ? Color.blue : Color.secondary.opacity(0.18)))
+                seatFill(seatScore, isBookmarked: isBookmarked)
                     .overlay {
                         if isFavorite {
                             AntlerShape()
@@ -182,12 +184,68 @@ struct SeatMapView: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel(layout.label(p))
-            .accessibilityValue((score.map { "Bewertung \($0.scoreText) von 5" } ?? "nicht bewertet")
-                                + (isBookmarked ? ", vorgemerkt" : "") + (isFavorite ? ", Lieblingsplatz" : "")
-                                + layout.kinds(at: p).map { ", \($0.title)" }.joined())
+            .accessibilityValue(accessibilityValue(p, score: seatScore, isBookmarked: isBookmarked, isFavorite: isFavorite))
         } else {
             Color.clear.frame(width: cellWidth, height: cellHeight)
         }
+    }
+}
+
+extension SeatMapView {
+    func accessibilityValue(_ p: SeatPosition, score: (value: Double, buddyOnly: Bool)?,
+                            isBookmarked: Bool, isFavorite: Bool) -> String {
+        var parts: [String] = [score.map { "Bewertung \($0.value.scoreText) von 5" } ?? "nicht bewertet"]
+        if score?.buddyOnly == true && hatchesBuddyOnly { parts.append("nur von \(BuddySettings.name)") }
+        if isBookmarked { parts.append("vorgemerkt") }
+        if isFavorite { parts.append("Lieblingsplatz") }
+        parts += layout.kinds(at: p).map(\.title)
+        return parts.joined(separator: ", ")
+    }
+
+    /// Füllung eines Sitzes: Farbe der Note; nur vom Buddy bewertete Plätze schraffiert in seiner Farbe.
+    @ViewBuilder
+    func seatFill(_ score: (value: Double, buddyOnly: Bool)?, isBookmarked: Bool) -> some View {
+        if let score {
+            let color = ScoreColor.color(for: score.value)
+            if score.buddyOnly && hatchesBuddyOnly {
+                HatchedSeat(color: color)
+            } else {
+                SeatShape().fill(color)
+            }
+        } else {
+            SeatShape().fill(isBookmarked ? Color.blue : Color.secondary.opacity(0.18))
+        }
+    }
+}
+
+/// Sitz in Schraffur: blasser Grund, diagonale Streifen und Umriss in der Farbe der Note.
+struct HatchedSeat: View {
+    let color: Color
+
+    var body: some View {
+        SeatShape().fill(color.opacity(0.18))
+            .overlay {
+                HatchLines(spacing: 3.5)
+                    .stroke(color, lineWidth: 1.4)
+                    .clipShape(SeatShape())
+            }
+            .overlay { SeatShape().stroke(color, lineWidth: 1) }
+    }
+}
+
+/// Diagonale Linien über die ganze Fläche.
+nonisolated struct HatchLines: Shape {
+    var spacing: CGFloat
+
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        var x = rect.minX - rect.height
+        while x < rect.maxX {
+            path.move(to: CGPoint(x: x, y: rect.maxY))
+            path.addLine(to: CGPoint(x: x + rect.height, y: rect.minY))
+            x += spacing
+        }
+        return path
     }
 }
 
@@ -207,6 +265,8 @@ nonisolated struct SeatShape: Shape {
 struct ScoreLegend: View {
     /// Besondere Platzarten, die im Saal vorkommen.
     var kinds: [SeatKind] = []
+    /// Eintrag für Plätze, die nur der Buddy bewertet hat.
+    var showsBuddyOnly = false
 
     var body: some View {
         VStack(spacing: 6) {
@@ -238,6 +298,12 @@ struct ScoreLegend: View {
             HStack(spacing: 3) {
                 AntlerShape().fill(Theme.gold).frame(width: 18, height: 10)
                 Text("Lieblingsplatz").font(.caption2)
+            }
+        }
+        if showsBuddyOnly {
+            HStack(spacing: 3) {
+                HatchedSeat(color: ScoreColor.color(for: 4)).frame(width: 14, height: 13)
+                Text("nur von \(BuddySettings.name) bewertet").font(.caption2)
             }
         }
         if !kinds.isEmpty {
