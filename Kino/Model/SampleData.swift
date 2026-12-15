@@ -31,6 +31,93 @@ enum SampleData {
         return URL.documentsDirectory.appending(path: path)
     }
 
+    /// Einmaliges Nachtragen alter Kinobesuche: Start mit `-importVisits <Pfad>` liest eine JSON-Liste
+    /// (Kino, Saal, Reihe, Plätze, Film, Datum) und legt fehlende Besuche als gesehene eigene Besuche an –
+    /// wie beim Erfassen eines Tickets. Fehlende Kinos werden mit Ort und Adresse angelegt; bereits
+    /// vorhandene Besuche (gleiches Kino, Tag und Film) werden übersprungen.
+    static func importVisitsIfRequested(_ context: ModelContext) {
+        struct Entry: Decodable {
+            let title: String
+            let date: Date
+            var cinema: String? = nil
+            var hall: String? = nil
+            var row: String? = nil
+            var seats: [Int]? = nil
+            var withBuddy: Bool? = nil
+            var note: String? = nil
+        }
+        struct CinemaInfo: Decodable {
+            let name: String
+            var city: String? = nil
+            var address: String? = nil
+            var cinfinity: Bool? = nil
+        }
+        struct List: Decodable {
+            var cinema: String? = nil
+            var cinemas: [CinemaInfo]? = nil
+            let visits: [Entry]
+        }
+        let args = ProcessInfo.processInfo.arguments
+        guard let i = args.firstIndex(of: "-importVisits"), i + 1 < args.count,
+              let data = try? Data(contentsOf: resolve(args[i + 1])) else { return }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        guard let list = try? decoder.decode(List.self, from: data) else { print("importVisits: ungültige Datei"); return }
+
+        func fold(_ s: String) -> String {
+            s.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current)
+                .filter { $0.isLetter || $0.isNumber }
+        }
+        var cinemas = (try? context.fetch(FetchDescriptor<Cinema>())) ?? []
+        func cinema(named name: String) -> Cinema? {
+            if let found = cinemas.first(where: { fold($0.name) == fold(name) }) { return found }
+            guard let info = list.cinemas?.first(where: { fold($0.name) == fold(name) }) else { return nil }
+            let created = Cinema(name: info.name, city: info.city ?? "")
+            created.address = info.address ?? ""
+            if info.cinfinity == true { created.cinfinity = YesNo.yes.rawValue }
+            context.insert(created)
+            cinemas.append(created)
+            print("importVisits: Kino \(info.name) angelegt")
+            return created
+        }
+
+        let calendar = Calendar.current
+        var added = 0
+        for entry in list.visits {
+            guard let name = entry.cinema ?? list.cinema, let cinema = cinema(named: name) else {
+                print("importVisits: Kino für \(entry.title) nicht gefunden"); continue
+            }
+            let duplicate = cinema.visits.contains { visit in
+                !visit.byBuddy && calendar.isDate(visit.date, inSameDayAs: entry.date)
+                    && (fold(visit.movieTitle).hasPrefix(fold(entry.title)) || fold(entry.title).hasPrefix(fold(visit.movieTitle)))
+            }
+            guard !duplicate else { continue }
+            let hall = entry.hall.flatMap { wanted in cinema.halls.first { fold($0.name) == fold(wanted) } }
+            let visit = Visit(date: entry.date, movieTitle: entry.title)
+            visit.withBuddy = entry.withBuddy ?? true
+            visit.planned = false
+            visit.reminderEnabled = false
+            var notes: [String] = []
+            if let row = entry.row {
+                let seats = entry.seats ?? []
+                let positions = hall.map { hall in seats.compactMap { hall.layout.position(rowLabel: row, seatNumber: $0) } } ?? []
+                visit.seatKeys = positions.map(\.key)
+                if positions.count < seats.count || seats.count < 2 {
+                    let seatsText = seats.isEmpty ? "unbekannt" : seats.map(String.init).joined(separator: ", ")
+                    notes.append("Laut Ticket: Reihe \(row), Platz \(seatsText)")
+                }
+            }
+            if let note = entry.note { notes.append(note) }
+            visit.notes = notes.joined(separator: "\n")
+            context.insert(visit)
+            visit.cinema = cinema
+            visit.hall = hall
+            added += 1
+        }
+        try? context.save()
+        print("importVisits: \(added) Besuche angelegt")
+    }
+
     /// Testhilfe: Start mit `-importBuddyPackage <Pfad>` liest ein Kino-Paket ein.
     static func importBuddyPackageIfRequested(_ context: ModelContext) {
         let args = ProcessInfo.processInfo.arguments

@@ -14,6 +14,7 @@ func hallSubtitle(_ hall: Hall, short: Bool = false) -> String {
 
 struct CinemaDetailView: View {
     @Environment(\.modelContext) private var context
+    @Environment(\.dismiss) private var dismissDetail
     @Bindable var cinema: Cinema
     @State private var showingEdit = false
     @State private var showingAddHall = false
@@ -139,7 +140,17 @@ struct CinemaDetailView: View {
         .toolbar {
             Button("Bearbeiten", systemImage: "pencil") { showingEdit = true }
         }
-        .sheet(isPresented: $showingEdit) { CinemaEditView(cinema: cinema) }
+        .sheet(isPresented: $showingEdit) {
+            CinemaEditView(cinema: cinema) {
+                // Erst zurück zur Liste, dann löschen – die Ansicht greift sonst auf das gelöschte Kino zu.
+                let cinema = cinema
+                dismissDetail()
+                Task {
+                    try? await Task.sleep(for: .milliseconds(500))
+                    cinema.delete(from: context)
+                }
+            }
+        }
         .sheet(isPresented: $showingAddHall) { HallEditView(cinema: cinema, hall: nil) }
         .sheet(isPresented: $showingRating) {
             CinemaRatingEditView(cinema: cinema, rating: cinema.rating)
@@ -147,9 +158,9 @@ struct CinemaDetailView: View {
         .confirmationDialog("„\(deletingHall?.name ?? "")“ löschen?",
                             isPresented: Binding { deletingHall != nil } set: { if !$0 { deletingHall = nil } },
                             titleVisibility: .visible, presenting: deletingHall) { hall in
-            Button("Löschen", role: .destructive) { context.delete(hall) }
-        } message: { _ in
-            Text("Saalplan, Bewertungen und Vormerkungen dieses Saals werden mit gelöscht.")
+            Button("Löschen", role: .destructive) { hall.delete(from: context) }
+        } message: { hall in
+            Text(HallEditView.deleteMessage(for: hall))
         }
     }
 }
@@ -239,6 +250,9 @@ struct CinemaEditView: View {
     @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
     let cinema: Cinema?
+    /// Wird nach bestätigtem Löschen aufgerufen; ohne Angabe gibt es keinen Löschen-Knopf.
+    var onDelete: (() -> Void)? = nil
+    @State private var confirmingDelete = false
 
     @State private var name = ""
     @State private var city = ""
@@ -320,6 +334,21 @@ struct CinemaEditView: View {
                     TextField("Parken, Bar, Besonderheiten …", text: $notes, axis: .vertical)
                         .lineLimit(3...8)
                 }
+                if let cinema, onDelete != nil {
+                    Section {
+                        Button("Kino löschen", systemImage: "trash", role: .destructive) { confirmingDelete = true }
+                    } footer: {
+                        Text(Self.deleteMessage(for: cinema))
+                    }
+                }
+            }
+            .confirmationDialog("„\(cinema?.name ?? "")“ löschen?", isPresented: $confirmingDelete, titleVisibility: .visible) {
+                Button("Kino löschen", role: .destructive) {
+                    dismiss()
+                    onDelete?()
+                }
+            } message: {
+                if let cinema { Text(Self.deleteMessage(for: cinema)) }
             }
             .task(id: name) { await searchSuggestions() }
             .navigationTitle(cinema == nil ? "Neues Kino" : "Kino bearbeiten")
@@ -408,6 +437,19 @@ struct CinemaEditView: View {
 
         if target.photoData != photoData { target.photoData = photoData }
         dismiss()
+    }
+}
+
+extension CinemaEditView {
+    static func deleteMessage(for cinema: Cinema) -> String {
+        let visits = cinema.visits.count
+        let halls = cinema.halls.count
+        var parts: [String] = []
+        if halls > 0 { parts.append("\(halls) \(halls == 1 ? "Saal" : "Säle") mit Saalplan und Platzbewertungen") }
+        if visits > 0 { parts.append("\(visits) \(visits == 1 ? "Kinobesuch" : "Kinobesuche")") }
+        parts.append("die Kinobewertung")
+        let list = parts.count > 1 ? parts.dropLast().joined(separator: ", ") + " und " + parts.last! : parts[0]
+        return "Gelöscht werden auch \(list). Das lässt sich nicht rückgängig machen."
     }
 }
 

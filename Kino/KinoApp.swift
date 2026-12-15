@@ -75,6 +75,7 @@ struct ContentView: View {
         .task { SampleData.seedIfRequested(context) }
         .task { SampleData.importBuddyPackageIfRequested(context) }
         .task { SampleData.seedPlannedVisitsIfRequested(context) }
+        .task { SampleData.importVisitsIfRequested(context) }
         #endif
     }
 }

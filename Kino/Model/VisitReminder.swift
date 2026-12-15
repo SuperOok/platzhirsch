@@ -1,6 +1,7 @@
 import Foundation
 import UserNotifications
 import Observation
+import SwiftData
 
 /// Erinnerung nach einem geplanten Kinobesuch: etwa zweieinhalb Stunden nach Beginn
 /// fragt eine Mitteilung nach der Bewertung von Film, Platz, Saal und Kino.
@@ -72,5 +73,24 @@ final class ReminderRouter: NSObject, UNUserNotificationCenterDelegate {
                                             willPresent notification: UNNotification,
                                             withCompletionHandler completionHandler: @escaping @Sendable (UNNotificationPresentationOptions) -> Void) {
         completionHandler([.banner, .sound])
+    }
+}
+
+extension Cinema {
+    /// Löscht das Kino samt Sälen, Bewertungen und Besuchen; offene Erinnerungen werden entfernt.
+    @MainActor
+    func delete(from context: ModelContext) {
+        for visit in visits { VisitReminder.cancel(visit) }
+        context.delete(self)
+        try? context.save()
+    }
+}
+
+extension Hall {
+    /// Löscht den Saal samt Saalplan, Platz- und Saalbewertungen und Fotos. Kinobesuche bleiben erhalten.
+    @MainActor
+    func delete(from context: ModelContext) {
+        context.delete(self)
+        try? context.save()
     }
 }

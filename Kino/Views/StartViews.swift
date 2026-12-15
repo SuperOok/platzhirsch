@@ -261,9 +261,9 @@ struct CinemaListView: View {
             .confirmationDialog("„\(deleting?.name ?? "")“ löschen?",
                                 isPresented: Binding { deleting != nil } set: { if !$0 { deleting = nil } },
                                 titleVisibility: .visible, presenting: deleting) { cinema in
-                Button("Löschen", role: .destructive) { context.delete(cinema) }
-            } message: { _ in
-                Text("Säle, Bewertungen und Vormerkungen dieses Kinos werden mit gelöscht.")
+                Button("Löschen", role: .destructive) { cinema.delete(from: context) }
+            } message: { cinema in
+                Text(CinemaEditView.deleteMessage(for: cinema))
             }
         }
     }

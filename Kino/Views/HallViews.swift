@@ -4,6 +4,7 @@ import PhotosUI
 
 struct HallDetailView: View {
     @Environment(\.modelContext) private var context
+    @Environment(\.dismiss) private var dismissDetail
     @Bindable var hall: Hall
     @State private var showingHallRating = false
     @State private var showingHallDetails = false
@@ -223,7 +224,15 @@ struct HallDetailView: View {
         }
         .sheet(isPresented: $showingEdit) {
             if let cinema = hall.cinema {
-                HallEditView(cinema: cinema, hall: hall)
+                HallEditView(cinema: cinema, hall: hall) {
+                    // Erst zurück zum Kino, dann löschen – die Ansicht greift sonst auf den gelöschten Saal zu.
+                    let hall = hall
+                    dismissDetail()
+                    Task {
+                        try? await Task.sleep(for: .milliseconds(500))
+                        hall.delete(from: context)
+                    }
+                }
             }
         }
     }
@@ -238,6 +247,9 @@ struct HallEditView: View {
     @Environment(\.dismiss) private var dismiss
     let cinema: Cinema
     let hall: Hall?
+    /// Wird nach bestätigtem Löschen aufgerufen; ohne Angabe gibt es keinen Löschen-Knopf.
+    var onDelete: (() -> Void)? = nil
+    @State private var confirmingDelete = false
 
     @State private var name = ""
     @State private var notes = ""
@@ -309,6 +321,21 @@ struct HallEditView: View {
                     TextField("Leinwandgröße, Steigung, Sound …", text: $notes, axis: .vertical)
                         .lineLimit(3...8)
                 }
+                if let hall, onDelete != nil {
+                    Section {
+                        Button("Saal löschen", systemImage: "trash", role: .destructive) { confirmingDelete = true }
+                    } footer: {
+                        Text(Self.deleteMessage(for: hall))
+                    }
+                }
+            }
+            .confirmationDialog("„\(hall?.name ?? "")“ löschen?", isPresented: $confirmingDelete, titleVisibility: .visible) {
+                Button("Saal löschen", role: .destructive) {
+                    dismiss()
+                    onDelete?()
+                }
+            } message: {
+                if let hall { Text(Self.deleteMessage(for: hall)) }
             }
             .navigationTitle(hall == nil ? "Neuer Saal" : "Saal bearbeiten")
             .navigationBarTitleDisplayMode(.inline)
@@ -454,6 +481,17 @@ struct HallEditView: View {
 }
 
 // MARK: - Saal-Kommentare
+
+extension HallEditView {
+    static func deleteMessage(for hall: Hall) -> String {
+        let visits = hall.visits.count
+        var text = "Gelöscht werden auch Saalplan, Platz- und Saalbewertungen, Vormerkungen und Fotos. Das lässt sich nicht rückgängig machen."
+        if visits > 0 {
+            text += " \(visits) \(visits == 1 ? "Kinobesuch bleibt" : "Kinobesuche bleiben") erhalten, nur ohne Saal."
+        }
+        return text
+    }
+}
 
 struct HallCommentEditView: View {
     @Environment(\.modelContext) private var context
