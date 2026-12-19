@@ -287,6 +287,18 @@ struct HallEditView: View {
                 }
 
                 Section {
+                    Picker("Platznummern", selection: $layout.numbersFromRight) {
+                        Text("Links → rechts").tag(false)
+                        Text("Rechts → links").tag(true)
+                    }
+                    .pickerStyle(.segmented)
+                } header: {
+                    Text("Platznummern")
+                } footer: {
+                    Text(numberingHint)
+                }
+
+                Section {
                     Picker("Antippen markiert", selection: $paint) {
                         Text("Sitz/Lücke").tag(SeatKind?.none)
                         ForEach(SeatKind.allCases) { kind in
@@ -424,6 +436,14 @@ struct HallEditView: View {
         }
     }
 
+    private var numberingHint: String {
+        var text = "Mit Blick zur Leinwand ist Platz 1 ganz \(layout.numbersFromRight ? "rechts" : "links"). Die Nummern stehen unten im Saalplan."
+        if let hall, hall.seatNumbersFromRight != layout.numbersFromRight, !hall.ratings.isEmpty || !hall.visits.isEmpty {
+            text += " Bewertungen und Besuche bleiben an ihrer Stelle im Saalplan, ihre Platznummern ändern sich."
+        }
+        return text
+    }
+
     private func importScreenshot(_ item: PhotosPickerItem) async {
         importState = .analyzing
         defer { screenshotItem = nil }
@@ -446,6 +466,7 @@ struct HallEditView: View {
         case .success(let plan):
             var newLayout = plan.layout
             newLayout.rowLetters = layout.rowLetters
+            newLayout.numbersFromRight = layout.numbersFromRight
             layout = newLayout
             planImageData = ImageProcessing.jpegData(from: image, maxDimension: 2000)
             importState = .success(seats: plan.seats.count, rows: plan.rows)

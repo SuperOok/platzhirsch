@@ -37,6 +37,8 @@ nonisolated struct HallLayout: Equatable {
     var hidden: Set<String>
     /// Besondere Plätze als „Art@Reihe:Spalte“, siehe `SeatKind`.
     var special: Set<String> = []
+    /// Zählrichtung der Platznummern mit Blick zur Leinwand: `false` = Platz 1 links, `true` = Platz 1 rechts.
+    var numbersFromRight: Bool = false
 
     static let standard = HallLayout(rows: 10, columns: 14, rowLetters: false, hidden: [])
 
@@ -62,7 +64,24 @@ nonisolated struct HallLayout: Equatable {
 
     /// Platznummer innerhalb der Reihe: Gänge/Lücken zählen nicht mit.
     func seatNumber(_ p: SeatPosition) -> Int {
-        (0...p.column).filter { isSeat(SeatPosition(row: p.row, column: $0)) }.count
+        let counted = numbersFromRight ? p.column...max(p.column, columns - 1) : 0...p.column
+        return counted.filter { isSeat(SeatPosition(row: p.row, column: $0)) }.count
+    }
+
+    /// Platznummern einer ganzen Reihe je Spalte; `nil` für Lücken.
+    func seatNumbers(inRow row: Int) -> [Int?] {
+        var numbers = [Int?](repeating: nil, count: columns)
+        var count = 0
+        for column in countingOrder where isSeat(SeatPosition(row: row, column: column)) {
+            count += 1
+            numbers[column] = count
+        }
+        return numbers
+    }
+
+    /// Spalten in der Reihenfolge, in der die Plätze gezählt werden.
+    private var countingOrder: [Int] {
+        numbersFromRight ? Array((0..<columns).reversed()) : Array(0..<columns)
     }
 
     func label(_ p: SeatPosition) -> String {
@@ -95,12 +114,7 @@ nonisolated struct HallLayout: Equatable {
     func position(rowLabel: String, seatNumber: Int) -> SeatPosition? {
         let wanted = rowLabel.trimmingCharacters(in: .whitespaces).uppercased()
         guard let row = (0..<rows).first(where: { self.rowLabel($0).uppercased() == wanted }) else { return nil }
-        var count = 0
-        for column in 0..<columns where isSeat(SeatPosition(row: row, column: column)) {
-            count += 1
-            if count == seatNumber { return SeatPosition(row: row, column: column) }
-        }
-        return nil
+        return seatNumbers(inRow: row).firstIndex(of: seatNumber).map { SeatPosition(row: row, column: $0) }
     }
 
     private static func letters(_ index: Int) -> String {

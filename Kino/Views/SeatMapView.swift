@@ -90,10 +90,11 @@ struct SeatMapView: View {
     /// Reihe im Editiermodus: Ein Tipp wird der nächstgelegenen Zelle zugeordnet, auch wenn er
     /// in den Zwischenraum fällt. So trifft man die gemeinte Zelle statt keine oder die Nachbarzelle.
     private func editRow(_ row: Int) -> some View {
-        HStack(spacing: spacing) {
+        let numbers = layout.seatNumbers(inRow: row)
+        return HStack(spacing: spacing) {
             rowLabel(row)
             ForEach(0..<layout.columns, id: \.self) { column in
-                editCell(SeatPosition(row: row, column: column))
+                editCell(SeatPosition(row: row, column: column), number: numbers[column])
             }
             rowLabel(row)
         }
@@ -108,7 +109,7 @@ struct SeatMapView: View {
         .padding(.vertical, -spacing / 2)
     }
 
-    private func editCell(_ p: SeatPosition) -> some View {
+    private func editCell(_ p: SeatPosition, number: Int?) -> some View {
         let isSeat = layout.isSeat(p)
         return RoundedRectangle(cornerRadius: 5)
             .fill(isSeat ? Color.accentColor : Color.clear)
@@ -123,6 +124,10 @@ struct SeatMapView: View {
                     Image(systemName: kind.symbol)
                         .font(.system(size: cellWidth * 0.45, weight: .bold))
                         .foregroundStyle(.white)
+                } else if let number {
+                    Text("\(number)")
+                        .font(.system(size: cellWidth * 0.42, weight: .semibold).monospacedDigit())
+                        .foregroundStyle(.white.opacity(0.85))
                 }
             }
             .frame(width: cellWidth, height: cellHeight)

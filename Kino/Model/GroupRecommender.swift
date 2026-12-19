@@ -93,7 +93,7 @@ extension HallLayout {
         let sorted = seats.sorted { ($0.row, $0.column) < ($1.row, $1.column) }
         guard let first = sorted.first else { return "" }
         if sorted.allSatisfy({ $0.row == first.row }) {
-            let numbers = sorted.map(seatNumber)
+            let numbers = sorted.map(seatNumber).sorted()
             let consecutive = zip(numbers, numbers.dropFirst()).allSatisfy { $1 == $0 + 1 }
             let seatPart: String
             if numbers.count == 1 {

@@ -130,6 +130,8 @@ final class Hall {
     /// Anzahl Spalten im Raster.
     var columnCount: Int = 14
     var rowLabelsAsLetters: Bool = false
+    /// Platznummern zählen von rechts nach links statt von links nach rechts.
+    var seatNumbersFromRight: Bool = false
     /// Rasterzellen ohne Sitz (Gänge, Lücken), als `SeatPosition.key`.
     var hiddenCells: [String] = []
     var notes: String = ""
@@ -164,12 +166,14 @@ final class Hall {
     var layout: HallLayout {
         get {
             HallLayout(rows: rowCount, columns: columnCount,
-                       rowLetters: rowLabelsAsLetters, hidden: Set(hiddenCells), special: Set(specialCells))
+                       rowLetters: rowLabelsAsLetters, hidden: Set(hiddenCells), special: Set(specialCells),
+                       numbersFromRight: seatNumbersFromRight)
         }
         set {
             rowCount = newValue.rows
             columnCount = newValue.columns
             rowLabelsAsLetters = newValue.rowLetters
+            seatNumbersFromRight = newValue.numbersFromRight
             hiddenCells = newValue.hidden.sorted()
             specialCells = newValue.special.sorted()
         }

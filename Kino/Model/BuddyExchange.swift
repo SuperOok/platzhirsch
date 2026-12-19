@@ -35,6 +35,8 @@ nonisolated struct BuddyPackage: Codable {
         var rows: Int
         var columns: Int
         var rowLetters: Bool
+        /// Fehlt in Paketen älterer Versionen (dann von links nach rechts).
+        var numbersFromRight: Bool?
         var hidden: [String]
         var special: [String]
         var comment: HallCommentDTO?
@@ -98,6 +100,7 @@ enum BuddyExchange {
                     let layout = hall.layout
                     return BuddyPackage.HallDTO(
                         name: hall.name, rows: layout.rows, columns: layout.columns, rowLetters: layout.rowLetters,
+                        numbersFromRight: layout.numbersFromRight,
                         hidden: layout.hidden.sorted(), special: layout.special.sorted(),
                         comment: hall.comment.map { c in
                             var values = Dictionary(uniqueKeysWithValues: HallTopic.allCases.map { ($0.rawValue, c.value(for: $0)) })
@@ -186,7 +189,8 @@ enum BuddyExchange {
                 } else {
                     hall = Hall(name: hallDTO.name,
                                 layout: HallLayout(rows: hallDTO.rows, columns: hallDTO.columns, rowLetters: hallDTO.rowLetters,
-                                                   hidden: Set(hallDTO.hidden), special: Set(hallDTO.special)))
+                                                   hidden: Set(hallDTO.hidden), special: Set(hallDTO.special),
+                                                   numbersFromRight: hallDTO.numbersFromRight ?? false))
                     context.insert(hall)
                     hall.cinema = cinema
                 }
