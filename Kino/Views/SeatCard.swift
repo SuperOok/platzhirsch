@@ -26,7 +26,7 @@ struct SeatCardView: View {
                     Text(hall.cinema?.name ?? "Kino")
                         .font(.system(size: 26, weight: .bold, design: .serif))
                         .foregroundStyle(.white)
-                    Text([hall.name, hall.cinema?.city].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
+                    Text([hall.shownName, hall.cinema?.city].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
                         .font(.subheadline)
                         .foregroundStyle(.white.opacity(0.7))
                 }

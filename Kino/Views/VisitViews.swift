@@ -208,12 +208,14 @@ struct VisitCaptureView: View {
             }
 
             Section {
-                Picker("Saal", selection: $hall) {
-                    Text(cinema?.halls.isEmpty == false ? "Neuer Saal …" : "Neuer Saal").tag(Hall?.none)
-                    ForEach(cinema?.sortedHalls ?? []) { Text($0.name).tag(Optional($0)) }
-                }
-                if hall == nil {
-                    TextField("Name, z. B. Saal 3", text: $newHallName)
+                if cinema?.isSingleHall != true {
+                    Picker("Saal", selection: $hall) {
+                        Text(cinema?.halls.isEmpty == false ? "Neuer Saal …" : "Neuer Saal").tag(Hall?.none)
+                        ForEach(cinema?.sortedHalls ?? []) { Text($0.name).tag(Optional($0)) }
+                    }
+                    if hall == nil {
+                        TextField("Name, z. B. Saal 3", text: $newHallName)
+                    }
                 }
                 HStack {
                     TextField("Reihe", text: $rowLabel)
@@ -223,7 +225,7 @@ struct VisitCaptureView: View {
                         .keyboardType(.numbersAndPunctuation)
                 }
             } header: {
-                Text("Saal und Platz")
+                Text(cinema?.isSingleHall == true ? "Platz" : "Saal und Platz")
             } footer: {
                 Text(seatFooter)
             }
@@ -261,10 +263,13 @@ struct VisitCaptureView: View {
         guard !rowLabel.isEmpty, !seats.isEmpty else {
             return "Ohne Reihe und Platz wird nur der Besuch gespeichert."
         }
-        if let hall {
+        if let hall = hall ?? cinema?.onlyHall, hall.hasPlan {
             let missing = seats.filter { hall.layout.position(rowLabel: rowLabel, seatNumber: $0) == nil }
             if missing.isEmpty { return "Im Saalplan gefunden: \(hall.layout.seatsText(resolved(in: hall.layout)))." }
             return "Reihe \(rowLabel), Platz \(missing.map(String.init).joined(separator: ", ")) gibt es im Saalplan nicht – der Besuch wird ohne diese Plätze gespeichert."
+        }
+        if cinema?.isSingleHall == true {
+            return "Für dieses Kino entsteht ein einfaches Raster, der Saalplan lässt sich später einlesen."
         }
         return "Der Saal wird neu angelegt – zunächst mit einfachem Raster, der Saalplan lässt sich später einlesen."
     }
@@ -369,6 +374,7 @@ struct VisitCaptureView: View {
 
     /// Saal mit gleicher Nummer bzw. gleichem Kennbuchstaben („Saal 3“ ↔ „Kino 3“).
     private func matchHall(_ name: String, in cinema: Cinema) -> Hall? {
+        if let only = cinema.onlyHall { return only }
         let key = name.split(separator: " ").last.map(String.init)?.uppercased()
         guard let key, !key.isEmpty else { return nil }
         return cinema.halls.first { $0.name.uppercased() == name.uppercased() }
@@ -418,10 +424,16 @@ struct VisitCaptureView: View {
             context.insert(targetCinema)
         }
 
-        var targetHall = hall
+        // Im Ein-Saal-Kino steht der Saal fest, auch ohne Auswahl.
+        var targetHall = hall ?? targetCinema.onlyHall
+        let isSingleHall = targetCinema.isSingleHall
         let trimmedHallName = newHallName.trimmingCharacters(in: .whitespaces)
-        if targetHall == nil, !trimmedHallName.isEmpty || !rowLabel.isEmpty {
-            targetHall = makeHall(named: trimmedHallName.isEmpty ? "Saal" : trimmedHallName, in: targetCinema)
+        if let targetHall, !targetHall.hasPlan, !rowLabel.isEmpty {
+            targetHall.layout = ticketLayout()
+            targetHall.hasPlan = true
+        } else if targetHall == nil, isSingleHall ? !rowLabel.isEmpty : !trimmedHallName.isEmpty || !rowLabel.isEmpty {
+            let name = isSingleHall || trimmedHallName.isEmpty ? Hall.onlyHallName : trimmedHallName
+            targetHall = makeHall(named: name, in: targetCinema)
         }
 
         let visit = Visit(date: date, movieTitle: movieTitle.trimmingCharacters(in: .whitespaces))
@@ -448,8 +460,16 @@ struct VisitCaptureView: View {
         withAnimation { saved = visit }
     }
 
-    /// Neuer Saal mit einfachem Raster, groß genug für die Plätze vom Ticket.
+    /// Neuer Saal mit einfachem Raster.
     private func makeHall(named name: String, in cinema: Cinema) -> Hall {
+        let newHall = Hall(name: name, layout: ticketLayout())
+        context.insert(newHall)
+        newHall.cinema = cinema
+        return newHall
+    }
+
+    /// Einfaches Raster, groß genug für die Plätze vom Ticket.
+    private func ticketLayout() -> HallLayout {
         let letters = !rowLabel.isEmpty && rowLabel.allSatisfy(\.isLetter)
         let rowIndex: Int = {
             if letters {
@@ -461,17 +481,18 @@ struct VisitCaptureView: View {
         layout.rowLetters = letters
         layout.rows = max(layout.rows, rowIndex + 1)
         layout.columns = max(layout.columns, parsedSeats.max() ?? 0)
-        let newHall = Hall(name: name, layout: layout)
-        context.insert(newHall)
-        newHall.cinema = cinema
-        return newHall
+        return layout
     }
 }
 
 /// Nach dem Speichern: direkt Platz, Saal und Kino bewerten.
 struct VisitRatePrompt: View {
+    @Environment(\.modelContext) private var context
     @Bindable var visit: Visit
     let onDone: () -> Void
+    /// Eigener Ablauf zum Löschen (z. B. Detailansicht schließen); sonst schließt der Dialog und löscht danach.
+    var onDelete: (() -> Void)? = nil
+    @State private var confirmingDelete = false
 
     @State private var ratingSeat: SeatPosition?
     @State private var ratingHall = false
@@ -496,15 +517,25 @@ struct VisitRatePrompt: View {
                         rateButton("Platz \(hall.layout.shortLabel(seat)) bewerten", symbol: "chair",
                                    done: hall.rating(at: seat) != nil) { ratingSeat = seat }
                     }
-                    rateButton("\(hall.name) bewerten", symbol: "theatermasks", done: hall.comment != nil) { ratingHall = true }
+                    if !hall.isOnlyHall {
+                        rateButton("\(hall.name) bewerten", symbol: "theatermasks", done: hall.comment != nil) { ratingHall = true }
+                    }
                 }
                 if let cinema = visit.cinema {
-                    rateButton("\(cinema.name) bewerten", symbol: "building.columns", done: cinema.rating != nil) { ratingCinema = true }
+                    rateButton("\(cinema.name) bewerten", symbol: "building.columns",
+                               done: cinema.isSingleHall ? cinema.combinedRating != nil : cinema.rating != nil) { ratingCinema = true }
                 }
             } header: {
                 Text("Bewerten")
             } footer: {
                 Text("Vorhandene Bewertungen werden angepasst, nicht verdoppelt.")
+            }
+            if visit.planned {
+                Section {
+                    Button("Nicht hingegangen – Besuch löschen", systemImage: "trash", role: .destructive) {
+                        confirmingDelete = true
+                    }
+                }
             }
             Section {
                 Button("Fertig") {
@@ -521,6 +552,24 @@ struct VisitRatePrompt: View {
         }
         .scrollContentBackground(.hidden)
         .background(VelvetBackdrop())
+        .confirmationDialog("„\(visit.movieTitle.isEmpty ? "Kinobesuch" : visit.movieTitle)“ löschen?",
+                            isPresented: $confirmingDelete, titleVisibility: .visible) {
+            Button("Löschen", role: .destructive) {
+                if let onDelete {
+                    onDelete()
+                } else {
+                    // Erst den Dialog schließen; die Ansicht greift sonst auf den gelöschten Besuch zu.
+                    onDone()
+                    let visit = visit
+                    Task {
+                        try? await Task.sleep(for: .milliseconds(500))
+                        visit.delete(from: context)
+                    }
+                }
+            }
+        } message: {
+            Text(visit.deleteMessage)
+        }
         .sheet(item: $ratingSeat) { seat in
             if let hall = visit.hall {
                 SeatRatingEditView(hall: hall, position: seat, rating: hall.rating(at: seat))
@@ -530,7 +579,13 @@ struct VisitRatePrompt: View {
             if let hall = visit.hall { HallCommentEditView(hall: hall, comment: hall.comment) }
         }
         .sheet(isPresented: $ratingCinema) {
-            if let cinema = visit.cinema { CinemaRatingEditView(cinema: cinema, rating: cinema.rating) }
+            if let cinema = visit.cinema {
+                if cinema.isSingleHall {
+                    CombinedRatingEditView(cinema: cinema)
+                } else {
+                    CinemaRatingEditView(cinema: cinema, rating: cinema.rating)
+                }
+            }
         }
     }
 
@@ -665,12 +720,9 @@ struct PlannedVisitsView: View {
         .confirmationDialog("„\(deleting?.movieTitle.isEmpty == false ? deleting!.movieTitle : "Kinobesuch")“ löschen?",
                             isPresented: Binding { deleting != nil } set: { if !$0 { deleting = nil } },
                             titleVisibility: .visible, presenting: deleting) { visit in
-            Button("Löschen", role: .destructive) {
-                VisitReminder.cancel(visit)
-                context.delete(visit)
-            }
-        } message: { _ in
-            Text("Der Besuch und seine Erinnerung werden entfernt. Bewertungen von Platz, Saal und Kino bleiben erhalten.")
+            Button("Löschen", role: .destructive) { visit.delete(from: context) }
+        } message: { visit in
+            Text(visit.deleteMessage)
         }
         .toolbar {
             Button("Ticket erfassen", systemImage: "ticket") { capturing = true }
@@ -706,7 +758,7 @@ struct VisitTicket: View {
     var body: some View {
         HStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 4) {
-                Text([visit.cinema?.name, visit.hall?.name].compactMap { $0 }.joined(separator: " · ").uppercased())
+                Text([visit.cinema?.name, visit.hall?.shownName].compactMap { $0 }.joined(separator: " · ").uppercased())
                     .font(.caption2.weight(.semibold))
                     .tracking(1.5)
                     .foregroundStyle(Theme.gold)
@@ -856,7 +908,15 @@ struct VisitDetailView: View {
         .fullScreenCover(item: $viewing) { PhotoViewer(item: $0) }
         .sheet(isPresented: $rating) {
             NavigationStack {
-                VisitRatePrompt(visit: visit) { rating = false }
+                VisitRatePrompt(visit: visit, onDone: { rating = false }, onDelete: {
+                    // Erst Bewertung und Detailansicht schließen, dann löschen.
+                    rating = false
+                    dismiss()
+                    Task {
+                        try? await Task.sleep(for: .milliseconds(500))
+                        visit.delete(from: context)
+                    }
+                })
                     .navigationTitle("Bewerten")
                     .navigationBarTitleDisplayMode(.inline)
             }
@@ -866,12 +926,15 @@ struct VisitDetailView: View {
         .onChange(of: visit.reminderEnabled) { Task { await VisitReminder.schedule(visit) } }
         .confirmationDialog("Besuch löschen?", isPresented: $confirmingDelete, titleVisibility: .visible) {
             Button("Löschen", role: .destructive) {
-                VisitReminder.cancel(visit)
-                context.delete(visit)
                 dismiss()
+                let visit = visit
+                Task {
+                    try? await Task.sleep(for: .milliseconds(500))
+                    visit.delete(from: context)
+                }
             }
         } message: {
-            Text("Bewertungen von Platz, Saal und Kino bleiben erhalten.")
+            Text(visit.deleteMessage)
         }
     }
 }
@@ -988,7 +1051,7 @@ struct VisitStatistics: View {
                 if let cinema = topCinema?.first {
                     fact("building.columns", "Stammkino", "\(cinema.name) · \(topCinema!.count)×")
                 }
-                if let hall = topHall?.first {
+                if let hall = topHall?.first, !hall.isOnlyHall {
                     fact("door.left.hand.open", "Häufigster Saal", "\(hall.cinema?.name ?? "") \(hall.name) · \(topHall!.count)×")
                 }
                 if let best = visits.filter({ $0.movieRating > 0 }).max(by: { ($0.movieRating, $0.date) < ($1.movieRating, $1.date) }) {
@@ -999,7 +1062,7 @@ struct VisitStatistics: View {
                     fact("chart.bar", "Ø Filmbewertung", (ratedFilms.reduce(0, +) / Double(ratedFilms.count)).scoreText)
                 }
                 if let group = topSeat, let hall = group.first?.0, let seat = group.first?.1 {
-                    fact("chair", "Stammplatz", "\(hall.name), \(hall.layout.label(seat)) · \(group.count)×")
+                    fact("chair", "Stammplatz", "\(hall.standaloneName), \(hall.layout.label(seat)) · \(group.count)×")
                 }
             }
         }
@@ -1071,7 +1134,7 @@ struct CinemaVisitsSection: View {
                             Text(visit.movieTitle.isEmpty ? "Ohne Titel" : visit.movieTitle)
                                 .font(.body.weight(.semibold))
                             Text(([visit.movieRating > 0 ? "★ \(visit.movieRating.scoreText)" : nil,
-                                   visit.date.formatted(date: .abbreviated, time: .omitted), visit.hall?.name]
+                                   visit.date.formatted(date: .abbreviated, time: .omitted), visit.hall?.shownName]
                                   + [visit.hall.flatMap { h in visit.seats.isEmpty ? nil : h.layout.seatsText(visit.seats) }])
                                 .compactMap { $0 }.joined(separator: " · "))
                                 .font(.caption)
@@ -1081,11 +1144,12 @@ struct CinemaVisitsSection: View {
                 }
             }
             Button("Ticket erfassen", systemImage: "ticket") { capturing = true }
+                // Am Knopf statt am Abschnitt: Dort gilt es je Zeile und schließt sich gleich wieder.
+                .sheet(isPresented: $capturing) { VisitCaptureView(presetCinema: cinema) }
         } header: {
             let seen = cinema.visits.filter { !$0.planned }.count
             Text(seen == 0 ? "Gesehene Filme" : "Gesehene Filme · \(seen)")
         }
-        .sheet(isPresented: $capturing) { VisitCaptureView(presetCinema: cinema) }
     }
 }
 

@@ -10,6 +10,8 @@ nonisolated struct BuddyPackage: Codable {
     var created: Date
 
     var cinemas: [CinemaDTO]
+    /// Kennungen gemeinsamer Besuche, die der Absender gelöscht hat. Fehlt in älteren Paketen.
+    var removedShared: [String]? = nil
 
     struct CinemaDTO: Codable {
         var name: String
@@ -19,6 +21,9 @@ nonisolated struct BuddyPackage: Codable {
         var snackTip: String
         var latitude: Double?
         var longitude: Double?
+        /// Ein-Saal-Kino mit Änderungsdatum; fehlt in Paketen älterer Versionen.
+        var singleHall: Bool?
+        var singleHallDate: Date?
         var rating: CinemaRatingDTO?
         var halls: [HallDTO]
         var visits: [VisitDTO]
@@ -37,6 +42,8 @@ nonisolated struct BuddyPackage: Codable {
         var rowLetters: Bool
         /// Fehlt in Paketen älterer Versionen (dann von links nach rechts).
         var numbersFromRight: Bool?
+        /// `false`: Saal ohne erfassten Saalplan. Fehlt in Paketen älterer Versionen.
+        var hasPlan: Bool?
         var hidden: [String]
         var special: [String]
         var comment: HallCommentDTO?
@@ -91,6 +98,7 @@ enum BuddyExchange {
             BuddyPackage.CinemaDTO(
                 name: cinema.name, city: cinema.city, address: cinema.address, website: cinema.website,
                 snackTip: cinema.snackTip, latitude: cinema.latitude, longitude: cinema.longitude,
+                singleHall: cinema.singleHall, singleHallDate: cinema.singleHallDate,
                 rating: cinema.rating.map { r in
                     var values = Dictionary(uniqueKeysWithValues: CinemaCriterion.allCases.map { ($0.rawValue, r[keyPath: $0.keyPath]) })
                     for f in CinemaFeature.allCases { values[f.rawValue] = r[keyPath: f.keyPath] }
@@ -100,7 +108,7 @@ enum BuddyExchange {
                     let layout = hall.layout
                     return BuddyPackage.HallDTO(
                         name: hall.name, rows: layout.rows, columns: layout.columns, rowLetters: layout.rowLetters,
-                        numbersFromRight: layout.numbersFromRight,
+                        numbersFromRight: layout.numbersFromRight, hasPlan: hall.hasPlan,
                         hidden: layout.hidden.sorted(), special: layout.special.sorted(),
                         comment: hall.comment.map { c in
                             var values = Dictionary(uniqueKeysWithValues: HallTopic.allCases.map { ($0.rawValue, c.value(for: $0)) })
@@ -122,7 +130,7 @@ enum BuddyExchange {
                                  sharedID: v.sharedID.isEmpty ? nil : v.sharedID)
                 }
             )
-        })
+        }, removedShared: Visit.removedSharedIDs)
     }
 
     /// Schreibt das Paket als Datei zum Teilen (AirDrop, Nachrichten, Dateien).
@@ -152,6 +160,17 @@ enum BuddyExchange {
     static func importPackage(_ package: BuddyPackage, into context: ModelContext) throws -> ImportSummary {
         try removeBuddyData(from: context)
         var summary = ImportSummary(sender: package.sender)
+        // Gemeinsame Besuche, die der Buddy gelöscht hat (z. B. doch nicht hingegangen): hier ebenfalls
+        // entfernen, solange sie noch geplant sind. Schon besuchte bleiben.
+        let removedThere = Set(package.removedShared ?? [])
+        if !removedThere.isEmpty {
+            let own = try context.fetch(FetchDescriptor<Visit>(predicate: #Predicate { !$0.byBuddy && $0.planned }))
+            for visit in own where removedThere.contains(visit.sharedID) {
+                VisitReminder.cancel(visit)
+                context.delete(visit)
+            }
+        }
+        let removed = removedThere.union(Visit.removedSharedIDs)
         let existing = try context.fetch(FetchDescriptor<Cinema>())
 
         for dto in package.cinemas {
@@ -170,6 +189,13 @@ enum BuddyExchange {
                 summary.newCinemas += 1
             }
 
+            // Ein-Saal-Kino: Die jüngere Angabe gilt – einschalten aber nur, wenn hier nicht schon mehrere Säle stehen.
+            if let single = dto.singleHall, let changed = dto.singleHallDate,
+               changed > (cinema.singleHallDate ?? .distantPast), !single || cinema.halls.count <= 1 {
+                cinema.singleHall = single
+                cinema.singleHallDate = changed
+            }
+
             if let r = dto.rating {
                 let rating = CinemaRating()
                 rating.date = r.date
@@ -186,13 +212,24 @@ enum BuddyExchange {
                 let hall: Hall
                 if let match = cinema.halls.first(where: { fold($0.name) == fold(hallDTO.name) }) {
                     hall = match
+                } else if dto.halls.count == 1, let only = cinema.onlyHall {
+                    // Ein-Saal-Kino: derselbe Saal, auch wenn er beim Buddy anders heißt.
+                    hall = only
                 } else {
                     hall = Hall(name: hallDTO.name,
                                 layout: HallLayout(rows: hallDTO.rows, columns: hallDTO.columns, rowLetters: hallDTO.rowLetters,
                                                    hidden: Set(hallDTO.hidden), special: Set(hallDTO.special),
                                                    numbersFromRight: hallDTO.numbersFromRight ?? false))
+                    hall.hasPlan = hallDTO.hasPlan ?? true
                     context.insert(hall)
                     hall.cinema = cinema
+                }
+                if !hall.hasPlan, hallDTO.hasPlan ?? true {
+                    // Hier fehlt der Saalplan noch, der Buddy hat ihn erfasst.
+                    hall.layout = HallLayout(rows: hallDTO.rows, columns: hallDTO.columns, rowLetters: hallDTO.rowLetters,
+                                             hidden: Set(hallDTO.hidden), special: Set(hallDTO.special),
+                                             numbersFromRight: hallDTO.numbersFromRight ?? false)
+                    hall.hasPlan = true
                 }
                 hallsByName[fold(hallDTO.name)] = hall
 
@@ -223,6 +260,8 @@ enum BuddyExchange {
                 // Gemeinsamer Besuch (Buddy war bzw. ist dabei): beim Empfänger ein eigener Besuch.
                 // Geplant → unter „Geplante Kinobesuche“ mit Erinnerung; schon besucht → unter „Gesehene Filme“.
                 if v.withBuddy == true, let shared = v.sharedID {
+                    // Hier oder beim Buddy gelöscht: nicht wieder anlegen.
+                    if removed.contains(shared) { continue }
                     let existing = try context.fetch(FetchDescriptor<Visit>(predicate: #Predicate { $0.sharedID == shared && !$0.byBuddy })).first
                     let isPlanned = v.planned == true
                     if let existing {

@@ -57,7 +57,7 @@ struct HallGalleryView: View {
                 }
             }
             .background(VelvetBackdrop())
-            .navigationTitle("Fotos · \(hall.name)")
+            .navigationTitle("Fotos · \(hall.standaloneName)")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {

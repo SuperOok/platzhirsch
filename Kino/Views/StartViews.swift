@@ -444,7 +444,7 @@ struct CinemaTicket: View {
                     .lineLimit(2)
                     .multilineTextAlignment(.leading)
                 HStack(spacing: 12) {
-                    Label(cinema.halls.count == 1 ? "1 Saal" : "\(cinema.halls.count) Säle", systemImage: "film")
+                    Label(cinema.isSingleHall ? "Ein Saal" : cinema.halls.count == 1 ? "1 Saal" : "\(cinema.halls.count) Säle", systemImage: "film")
                     let marks = cinema.halls.map { $0.bookmarks.count }.reduce(0, +)
                     if marks > 0 {
                         Label("\(marks)", systemImage: "bookmark.fill")
@@ -513,7 +513,7 @@ struct SeatCollectionView: View {
                                 Button { selected = item } label: {
                                     SeatTicketMini(layout: item.hall.layout, position: item.position,
                                                    score: item.hall.rating(at: item.position)?.overall,
-                                                   caption: item.hall.name)
+                                                   caption: item.hall.shownName)
                                 }
                                 .buttonStyle(.plain)
                                 .contextMenu {
@@ -535,10 +535,12 @@ struct SeatCollectionView: View {
                                     Rectangle().fill(Theme.gold.opacity(0.2)).frame(height: 1)
                                 }
                                 VStack(alignment: .leading, spacing: 8) {
-                                    Text(hall.name.uppercased())
-                                        .font(.caption.weight(.heavy))
-                                        .tracking(1.5)
-                                        .foregroundStyle(Theme.gold)
+                                    if let name = hall.shownName {
+                                        Text(name.uppercased())
+                                            .font(.caption.weight(.heavy))
+                                            .tracking(1.5)
+                                            .foregroundStyle(Theme.gold)
+                                    }
                                     HStack(alignment: .bottom, spacing: 0) {
                                         ForEach(hall.rankedSeats(by: nil).prefix(5)) { score in
                                             let isFavorite = score.position == item.position
@@ -550,7 +552,7 @@ struct SeatCollectionView: View {
                                                          lines: ["Reihe \(layout.rowLabel(score.position.row))",
                                                                  "Platz \(layout.seatNumber(score.position))"],
                                                          highlight: isFavorite,
-                                                         accessibilityText: "\(hall.name), \(layout.label(score.position)), Note \(score.average.scoreText)"
+                                                         accessibilityText: "\(hall.standaloneName), \(layout.label(score.position)), Note \(score.average.scoreText)"
                                                             + (isFavorite ? ", Lieblingsplatz" : ""))
                                             }
                                             .buttonStyle(.plain)

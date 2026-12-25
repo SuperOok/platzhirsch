@@ -5,6 +5,15 @@ struct RatingCardItem: Identifiable {
     let title: String
     let symbol: String
     let value: Int
+    /// Gemittelter Wert, falls nicht ganzzahlig.
+    var exact: Double? = nil
+
+    var text: String { RatingCardItem.text(value, exact) }
+
+    static func text(_ value: Int, _ exact: Double?) -> String {
+        if let exact, exact != exact.rounded() { return exact.scoreText }
+        return "\(value)"
+    }
 }
 
 struct RatingFeatureItem: Identifiable {
@@ -142,10 +151,10 @@ struct RatingCard: View {
                     Spacer()
                     if item.value > 0 {
                         ScoreMeter(value: item.value)
-                        Text("\(item.value)")
+                        Text(item.text)
                             .font(.subheadline.monospacedDigit().bold())
                             .foregroundStyle(Theme.gold)
-                            .frame(width: 14, alignment: .trailing)
+                            .frame(minWidth: 14, alignment: .trailing)
                     } else {
                         Text("–").foregroundStyle(.white.opacity(0.4))
                     }

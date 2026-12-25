@@ -3,6 +3,7 @@ import SwiftData
 
 /// „140 Plätze · 6 bewertet · 2 vorgemerkt“
 func hallSubtitle(_ hall: Hall, short: Bool = false) -> String {
+    guard hall.hasPlan else { return "Ohne Saalplan" }
     var parts = ["\(hall.layout.seatCount) Plätze"]
     if short { return parts[0] }
     let rated = hall.ratingsByPosition.count
@@ -40,58 +41,62 @@ struct CinemaDetailView: View {
                 }
             }
 
-            Section {
-                ScrollView(.horizontal) {
-                    HStack(alignment: .top, spacing: 6) {
-                        ForEach(cinema.sortedHalls) { hall in
-                            NavigationLink(value: hall) { HallDoor(hall: hall) }
+            if cinema.isSingleHall {
+                singleHallSections
+            } else {
+                Section {
+                    ScrollView(.horizontal) {
+                        HStack(alignment: .top, spacing: 6) {
+                            ForEach(cinema.sortedHalls) { hall in
+                                NavigationLink(value: hall) { HallDoor(hall: hall) }
+                                    .buttonStyle(.plain)
+                                    .contextMenu {
+                                        Button("Saal löschen", systemImage: "trash", role: .destructive) { deletingHall = hall }
+                                    }
+                            }
+                            Button { showingAddHall = true } label: { AddHallDoor() }
                                 .buttonStyle(.plain)
-                                .contextMenu {
-                                    Button("Saal löschen", systemImage: "trash", role: .destructive) { deletingHall = hall }
-                                }
                         }
-                        Button { showingAddHall = true } label: { AddHallDoor() }
-                            .buttonStyle(.plain)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
                     }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
+                    .scrollIndicators(.hidden)
+                    .cardRow()
+                } header: {
+                    Text("Säle")
                 }
-                .scrollIndicators(.hidden)
-                .cardRow()
-            } header: {
-                Text("Säle")
-            }
 
-            Section {
-                let rating = cinema.rating
-                RatingCard(
-                    hasRating: rating != nil,
-                    overall: rating?.overall,
-                    items: CinemaCriterion.allCases.map {
-                        RatingCardItem(id: $0.rawValue, title: $0.title, symbol: $0.symbol,
-                                       value: rating?[keyPath: $0.keyPath] ?? 0)
-                    },
-                    features: CinemaFeature.allCases.compactMap { f in
-                        let answer = cinema.latestAnswer(for: f)
-                        guard answer != .unknown else { return nil }
-                        return RatingFeatureItem(id: f.rawValue, title: f.title, symbol: f.symbol, answer: answer)
-                    },
-                    comment: rating?.text ?? "",
-                    date: rating?.date,
-                    emptyHint: "Filmangebot, Snacks, Sauberkeit, Atmosphäre und Service bewerten.",
-                    isExpanded: $showingDetails,
-                    rateTitle: "Kino bewerten"
-                ) { showingRating = true }
-                .cardRow()
-                if let buddy = cinema.buddyRating {
-                    BuddyRatingRow(
-                        overall: buddy.overall,
-                        items: CinemaCriterion.allCases.map { .init(id: $0.rawValue, symbol: $0.symbol, title: $0.title, value: buddy[keyPath: $0.keyPath]) },
-                        comment: buddy.text
-                    )
+                Section {
+                    let rating = cinema.rating
+                    RatingCard(
+                        hasRating: rating != nil,
+                        overall: rating?.overall,
+                        items: CinemaCriterion.allCases.map {
+                            RatingCardItem(id: $0.rawValue, title: $0.title, symbol: $0.symbol,
+                                           value: rating?[keyPath: $0.keyPath] ?? 0)
+                        },
+                        features: CinemaFeature.allCases.compactMap { f in
+                            let answer = cinema.latestAnswer(for: f)
+                            guard answer != .unknown else { return nil }
+                            return RatingFeatureItem(id: f.rawValue, title: f.title, symbol: f.symbol, answer: answer)
+                        },
+                        comment: rating?.text ?? "",
+                        date: rating?.date,
+                        emptyHint: "Filmangebot, Snacks, Sauberkeit, Atmosphäre und Service bewerten.",
+                        isExpanded: $showingDetails,
+                        rateTitle: "Kino bewerten"
+                    ) { showingRating = true }
+                    .cardRow()
+                    if let buddy = cinema.buddyRating {
+                        BuddyRatingRow(
+                            overall: buddy.overall,
+                            items: CinemaCriterion.allCases.map { .init(id: $0.rawValue, symbol: $0.symbol, title: $0.title, value: buddy[keyPath: $0.keyPath]) },
+                            comment: buddy.text
+                        )
+                    }
+                } header: {
+                    Text("Das Kino")
                 }
-            } header: {
-                Text("Das Kino")
             }
 
             CinemaVisitsSection(cinema: cinema)
@@ -151,9 +156,13 @@ struct CinemaDetailView: View {
                 }
             }
         }
-        .sheet(isPresented: $showingAddHall) { HallEditView(cinema: cinema, hall: nil) }
+        .sheet(isPresented: $showingAddHall) { HallEditView(cinema: cinema, hall: cinema.onlyHall) }
         .sheet(isPresented: $showingRating) {
-            CinemaRatingEditView(cinema: cinema, rating: cinema.rating)
+            if cinema.isSingleHall {
+                CombinedRatingEditView(cinema: cinema)
+            } else {
+                CinemaRatingEditView(cinema: cinema, rating: cinema.rating)
+            }
         }
         .confirmationDialog("„\(deletingHall?.name ?? "")“ löschen?",
                             isPresented: Binding { deletingHall != nil } set: { if !$0 { deletingHall = nil } },
@@ -161,6 +170,30 @@ struct CinemaDetailView: View {
             Button("Löschen", role: .destructive) { hall.delete(from: context) }
         } message: { hall in
             Text(HallEditView.deleteMessage(for: hall))
+        }
+    }
+
+    /// Ein-Saal-Kino: der Saal selbst statt der Türen, darunter eine gemeinsame Bewertung.
+    @ViewBuilder
+    private var singleHallSections: some View {
+        Section {
+            if let hall = cinema.onlyHall, hall.hasPlan {
+                NavigationLink(value: hall) { SingleHallCard(hall: hall) }
+                    .navigationLinkIndicatorVisibility(.hidden)
+                    .buttonStyle(.plain)
+                    .cardRow()
+            } else {
+                Button { showingAddHall = true } label: { AddPlanCard() }
+                    .buttonStyle(.plain)
+                    .cardRow()
+            }
+        } header: {
+            Text("Ein-Saal-Kino")
+        }
+        Section {
+            CombinedRatingRows(cinema: cinema, isExpanded: $showingDetails) { showingRating = true }
+        } header: {
+            Text("Kino & Saal")
         }
     }
 }
@@ -262,6 +295,7 @@ struct CinemaEditView: View {
     @State private var address = ""
     @State private var photoData: Data?
     @State private var cinfinity: YesNo = .unknown
+    @State private var singleHall = false
     @State private var latitude: Double?
     @State private var longitude: Double?
     @State private var suggestions: [CinemaSuggestion] = []
@@ -323,6 +357,16 @@ struct CinemaEditView: View {
                     }
                 }
                 Section {
+                    Toggle(isOn: $singleHall) {
+                        Label("Nur ein Saal", systemImage: "1.square")
+                    }
+                    .disabled(hasSeveralHalls)
+                } footer: {
+                    Text(hasSeveralHalls
+                         ? "Dieses Kino hat \(cinema?.halls.count ?? 0) Säle. Zum Einschalten darf höchstens einer angelegt sein."
+                         : "Der Saalplan steht dann direkt auf der Kinoseite, Kino und Saal werden zusammen bewertet.")
+                }
+                Section {
                     TextField("z. B. Karamell-Popcorn, halb/halb", text: $snackTip, axis: .vertical)
                         .lineLimit(1...4)
                 } header: {
@@ -371,6 +415,7 @@ struct CinemaEditView: View {
                     website = cinema.website
                     address = cinema.address
                     cinfinity = cinema.latestAnswer(for: .cinfinity)
+                    singleHall = cinema.isSingleHall
                     latitude = cinema.latitude
                     longitude = cinema.longitude
                     appliedName = cinema.name
@@ -379,6 +424,8 @@ struct CinemaEditView: View {
             }
         }
     }
+
+    private var hasSeveralHalls: Bool { (cinema?.halls.count ?? 0) > 1 }
 
     /// Vorschläge erst nach kurzer Tipp-Pause suchen; nicht nach Übernahme eines Vorschlags.
     private func searchSuggestions() async {
@@ -430,6 +477,10 @@ struct CinemaEditView: View {
         }
         target.address = newAddress
         target.cinfinity = cinfinity.rawValue
+        if singleHall != target.singleHall, !hasSeveralHalls {
+            target.singleHall = singleHall
+            target.singleHallDate = .now
+        }
         target.city = city
         target.notes = notes
         target.snackTip = snackTip.trimmingCharacters(in: .whitespacesAndNewlines)

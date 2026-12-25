@@ -94,3 +94,37 @@ extension Hall {
         try? context.save()
     }
 }
+
+extension Visit {
+    /// Kennungen gemeinsamer Besuche, die hier gelöscht wurden. Sie gehen im Kino-Paket mit,
+    /// damit der Besuch beim Abgleich nicht zurückkommt und beim Buddy ebenfalls verschwindet.
+    nonisolated static let removedSharedKey = "removedSharedVisits"
+
+    @MainActor static var removedSharedIDs: [String] {
+        get { UserDefaults.standard.stringArray(forKey: removedSharedKey) ?? [] }
+        set { UserDefaults.standard.set(Array(Set(newValue)).sorted(), forKey: removedSharedKey) }
+    }
+
+    /// Ein gemeinsamer Besuch, der beim Buddy mitgelöscht wird.
+    var isShared: Bool { withBuddy && !sharedID.isEmpty && !byBuddy }
+
+    /// Löscht den Besuch samt Erinnerung. Bewertungen von Platz, Saal und Kino bleiben.
+    @MainActor
+    func delete(from context: ModelContext) {
+        if isShared { Visit.removedSharedIDs.append(sharedID) }
+        VisitReminder.cancel(self)
+        context.delete(self)
+        try? context.save()
+    }
+
+    /// Hinweis für die Rückfrage vor dem Löschen.
+    @MainActor var deleteMessage: String {
+        var text = "Der Besuch und seine Erinnerung werden entfernt. Bewertungen von Platz, Saal und Kino bleiben erhalten."
+        if isShared {
+            text += planned
+                ? " Bei \(BuddySettings.name) verschwindet der geplante Besuch beim nächsten Abgleich ebenfalls."
+                : " Beim Abgleich kommt er von \(BuddySettings.name) nicht zurück."
+        }
+        return text
+    }
+}

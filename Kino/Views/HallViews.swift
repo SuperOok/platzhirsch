@@ -143,35 +143,38 @@ struct HallDetailView: View {
                 Text("Nebeneinander in einer Reihe, ohne Gang dazwischen. Unbewertete Plätze werden aus Nachbarplätzen und Lage geschätzt.")
             }
 
-            Section {
-                let comment = hall.comment
-                RatingCard(
-                    hasRating: comment != nil,
-                    overall: comment?.overall,
-                    items: HallTopic.allCases.map {
-                        RatingCardItem(id: $0.rawValue, title: $0.title, symbol: $0.symbol,
-                                       value: comment?.value(for: $0) ?? 0)
-                    },
-                    features: HallFeature.allCases.compactMap { f in
-                        guard let answer = comment?.answer(for: f), answer != .unknown else { return nil }
-                        return RatingFeatureItem(id: f.rawValue, title: f.title, symbol: f.symbol, answer: answer)
-                    },
-                    comment: comment?.text ?? "",
-                    date: comment?.date,
-                    emptyHint: "Klimatisierung, Sound, Bild, Sauberkeit, Ambiente, Garderobe und Getränkeservice bewerten.",
-                    isExpanded: $showingHallDetails,
-                    rateTitle: "Saal bewerten"
-                ) { showingHallRating = true }
-                .cardRow()
-                if let buddy = hall.buddyComment {
-                    BuddyRatingRow(
-                        overall: buddy.overall,
-                        items: HallTopic.allCases.map { .init(id: $0.rawValue, symbol: $0.symbol, title: $0.title, value: buddy.value(for: $0)) },
-                        comment: buddy.text
-                    )
+            // Im Ein-Saal-Kino steht die gemeinsame Bewertung auf der Kinoseite.
+            if !hall.isOnlyHall {
+                Section {
+                    let comment = hall.comment
+                    RatingCard(
+                        hasRating: comment != nil,
+                        overall: comment?.overall,
+                        items: HallTopic.allCases.map {
+                            RatingCardItem(id: $0.rawValue, title: $0.title, symbol: $0.symbol,
+                                           value: comment?.value(for: $0) ?? 0)
+                        },
+                        features: HallFeature.allCases.compactMap { f in
+                            guard let answer = comment?.answer(for: f), answer != .unknown else { return nil }
+                            return RatingFeatureItem(id: f.rawValue, title: f.title, symbol: f.symbol, answer: answer)
+                        },
+                        comment: comment?.text ?? "",
+                        date: comment?.date,
+                        emptyHint: "Klimatisierung, Sound, Bild, Sauberkeit, Ambiente, Garderobe und Getränkeservice bewerten.",
+                        isExpanded: $showingHallDetails,
+                        rateTitle: "Saal bewerten"
+                    ) { showingHallRating = true }
+                    .cardRow()
+                    if let buddy = hall.buddyComment {
+                        BuddyRatingRow(
+                            overall: buddy.overall,
+                            items: HallTopic.allCases.map { .init(id: $0.rawValue, symbol: $0.symbol, title: $0.title, value: buddy.value(for: $0)) },
+                            comment: buddy.text
+                        )
+                    }
+                } header: {
+                    Text("Über den Saal")
                 }
-            } header: {
-                Text("Über den Saal")
             }
 
             if !hall.notes.isEmpty {
@@ -195,7 +198,7 @@ struct HallDetailView: View {
         }
         .scrollContentBackground(.hidden)
         .background(VelvetBackdrop())
-        .navigationTitle(hall.name)
+        .navigationTitle(hall.isOnlyHall ? "Saalplan" : hall.name)
         .sheet(isPresented: $showingHallRating) {
             HallCommentEditView(hall: hall, comment: hall.comment)
         }
@@ -272,7 +275,9 @@ struct HallEditView: View {
     var body: some View {
         NavigationStack {
             Form {
-                TextField("Name, z. B. Saal 3", text: $name)
+                if !cinema.isSingleHall {
+                    TextField("Name, z. B. Saal 3", text: $name)
+                }
 
                 importSection
 
@@ -349,7 +354,7 @@ struct HallEditView: View {
             } message: {
                 if let hall { Text(Self.deleteMessage(for: hall)) }
             }
-            .navigationTitle(hall == nil ? "Neuer Saal" : "Saal bearbeiten")
+            .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -361,6 +366,7 @@ struct HallEditView: View {
                 }
             }
             .onAppear {
+                if cinema.isSingleHall { name = Hall.onlyHallName }
                 if let hall {
                     name = hall.name
                     notes = hall.notes
@@ -436,6 +442,11 @@ struct HallEditView: View {
         }
     }
 
+    private var title: String {
+        if cinema.isSingleHall { return hall?.hasPlan == true ? "Saal bearbeiten" : "Saalplan anlegen" }
+        return hall == nil ? "Neuer Saal" : "Saal bearbeiten"
+    }
+
     private var numberingHint: String {
         var text = "Mit Blick zur Leinwand ist Platz 1 ganz \(layout.numbersFromRight ? "rechts" : "links"). Die Nummern stehen unten im Saalplan."
         if let hall, hall.seatNumbersFromRight != layout.numbersFromRight, !hall.ratings.isEmpty || !hall.visits.isEmpty {
@@ -488,6 +499,7 @@ struct HallEditView: View {
             hall.name = trimmed
             hall.notes = notes
             hall.layout = layout
+            hall.hasPlan = true
             if hall.planImageData != planImageData { hall.planImageData = planImageData }
             if hall.photoData != photoData { hall.photoData = photoData }
         } else {

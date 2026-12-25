@@ -22,6 +22,10 @@ final class Cinema {
     var longitude: Double?
     /// Teilnahme am Cinfinity-Kinoabo (`YesNo`), eine Eigenschaft des Kinos selbst.
     var cinfinity: Int = 0
+    /// Das Kino besteht nur aus einem Saal; siehe `isSingleHall`.
+    var singleHall: Bool = false
+    /// Wann die Angabe zuletzt geändert wurde – beim Abgleich mit dem Buddy gilt die jüngere.
+    var singleHallDate: Date?
 
     @Relationship(deleteRule: .cascade, inverse: \Hall.cinema)
     var halls: [Hall] = []
@@ -78,6 +82,7 @@ final class Cinema {
 
     /// Mittelwert über alle eigenen Kino-Bewertungen (Gesamtnoten).
     var overall: Double? {
+        if isSingleHall { return combinedRating?.overall }
         let values = ownRatings.compactMap(\.overall)
         return values.isEmpty ? nil : values.reduce(0, +) / Double(values.count)
     }
@@ -135,6 +140,8 @@ final class Hall {
     /// Rasterzellen ohne Sitz (Gänge, Lücken), als `SeatPosition.key`.
     var hiddenCells: [String] = []
     var notes: String = ""
+    /// `false`, solange zum Saal eines Ein-Saal-Kinos nur eine Bewertung, aber noch kein Saalplan erfasst ist.
+    var hasPlan: Bool = true
     /// Screenshot des Saalplans (z. B. von der Kino-Website), aus dem das Raster erkannt wurde.
     @Attribute(.externalStorage) var planImageData: Data?
     /// Eigenes Foto des Saals – unabhängig von Platzfotos.

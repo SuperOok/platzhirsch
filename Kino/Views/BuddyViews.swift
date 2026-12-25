@@ -236,6 +236,7 @@ struct BuddyRatingRow: View {
         let symbol: String
         let title: String
         let value: Int
+        var exact: Double? = nil
     }
 
     let overall: Double?
@@ -259,7 +260,7 @@ struct BuddyRatingRow: View {
             if !rated.isEmpty {
                 FlowLayout(spacing: 6) {
                     ForEach(rated) { item in
-                        ValueChip(symbol: item.symbol, text: "\(item.title) \(item.value)")
+                        ValueChip(symbol: item.symbol, text: "\(item.title) \(RatingCardItem.text(item.value, item.exact))")
                     }
                 }
             }

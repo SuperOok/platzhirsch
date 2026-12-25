@@ -100,7 +100,7 @@ struct SeatDetailView: View {
                     ) { editing = true }
                     .cardRow()
                 } header: {
-                    Text(hall.cinema.map { "\($0.name) · \(hall.name)" } ?? hall.name)
+                    Text(hall.cinema == nil ? hall.name : hall.fullName)
                 }
 
                 if let buddy = hall.buddyRating(at: position) {
