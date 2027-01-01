@@ -45,7 +45,7 @@ struct BuddyView: View {
                         BuddyIcon(size: 64)
                         Text("Gemeinsam bewerten")
                             .font(.system(.title3, design: .serif).bold())
-                        Text("Über iCloud gleichen beide ihre Kinos, Bewertungen und Besuche automatisch ab. Die Bewertungen des Buddys erscheinen getrennt mit dem Geweih – die eigenen bleiben unverändert.")
+                        Text("Über iCloud gleichen beide ihre Kinos, Bewertungen und Besuche automatisch ab. Die Bewertungen des Buddys erscheinen getrennt mit dem Geweih – die eigenen bleiben unverändert. Titelbilder der Säle werden mit abgeglichen und erscheinen dort, wo ein eigenes Foto fehlt.")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                             .multilineTextAlignment(.center)
@@ -131,12 +131,13 @@ struct BuddyView: View {
             }
             .confirmationDialog("Daten des Buddys entfernen?", isPresented: $confirmingRemove, titleVisibility: .visible) {
                 Button("Entfernen", role: .destructive) {
+                    cinemas.flatMap(\.halls).forEach { $0.clearBuddyPhoto() }
                     try? BuddyExchange.removeBuddyData(from: context)
                     importDate = 0
                     message = nil
                 }
             } message: {
-                Text("Bewertungen und Besuche des Buddys werden gelöscht. Kinos und Säle bleiben.")
+                Text("Bewertungen, Besuche und Saalfotos des Buddys werden gelöscht. Kinos und Säle bleiben.")
             }
         }
     }

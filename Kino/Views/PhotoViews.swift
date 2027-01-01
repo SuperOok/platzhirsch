@@ -108,10 +108,13 @@ struct PhotoItem: Identifiable {
     let photos: [Data]
     /// Index des zuerst gezeigten Bildes.
     var index = 0
+    /// Bilder ohne Löschknopf.
+    var locked: Set<Int> = []
 
     init(data: Data) { photos = [data] }
-    init(photos: [Data], index: Int) {
+    init(photos: [Data], index: Int, locked: Set<Int> = []) {
         self.photos = photos
+        self.locked = locked
         self.index = min(max(0, index), max(0, photos.count - 1))
     }
 }
@@ -121,6 +124,8 @@ struct PhotoViewer: View {
     let photos: [Data]
     /// Löscht das Foto mit diesem Index; ohne Aktion bleibt die Ansicht reine Anzeige.
     var onDelete: ((Int) -> Void)?
+    /// Bilder, die sich hier nicht löschen lassen (Fotos des Buddys).
+    private let locked: Set<Int>
     @State private var index: Int
     @State private var confirmingDelete = false
     @Environment(\.dismiss) private var dismiss
@@ -128,6 +133,7 @@ struct PhotoViewer: View {
     init(data: Data) { self.init(item: PhotoItem(data: data)) }
     init(item: PhotoItem, onDelete: ((Int) -> Void)? = nil) {
         photos = item.photos
+        locked = item.locked
         self.onDelete = onDelete
         _index = State(initialValue: item.index)
     }
@@ -145,7 +151,7 @@ struct PhotoViewer: View {
             .navigationTitle(photos.count > 1 ? "\(index + 1) von \(photos.count)" : "")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                if onDelete != nil {
+                if onDelete != nil, !locked.contains(index) {
                     ToolbarItem(placement: .cancellationAction) {
                         Button("Foto löschen", systemImage: "trash", role: .destructive) { confirmingDelete = true }
                             .tint(.red)

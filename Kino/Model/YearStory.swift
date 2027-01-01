@@ -8,6 +8,7 @@ struct YearStory {
         let title: String
         let cinema: String
         let rating: Double
+        let date: Date
     }
 
     /// Saal des Stammkinos als Foyertür.
@@ -18,8 +19,19 @@ struct YearStory {
         let photo: Data?
     }
 
+    /// Stammplatz: der im Jahr am häufigsten reservierte Platz.
+    struct RegularSeat {
+        let cinema: String
+        let hall: String?
+        let door: Door
+        let layout: HallLayout
+        let position: SeatPosition
+        /// Bei 1 war kein Platz öfter dran; dann steht hier der bestbewertete der reservierten Plätze.
+        let count: Int
+    }
+
     enum Page: Equatable {
-        case intro, count, month, cinema, top, flop, duel, type, finale
+        case intro, count, month, cinema, seat, top, flop, duel, finale
     }
 
     /// Ab so vielen Besuchen lohnt sich der Rückblick.
@@ -33,21 +45,20 @@ struct YearStory {
     let months: [Int]
     let bestMonth: Int
     let tiedMonth: Int?
+    /// Kalendertage mit Besuch im stärksten Monat.
+    let bestMonthDays: Set<Int>
     let cinemaName: String
     let cinemaVisits: Int
     let tiedCinema: String?
     let cinemaCount: Int
     /// Säle des Stammkinos, meistbesuchter zuerst; leer, wenn es von dort kein Foto gibt.
     let doors: [Door]
+    let regularSeat: RegularSeat?
     let top: [RankedFilm]
     let flop: RankedFilm?
     let average: Double?
     let together: Int
     let taste: TasteComparison
-    let type: CinemaType
-    /// Bei „Beide“ zusätzlich je ein Typ pro Person, sofern sie genug Filme bewertet hat.
-    let ownType: CinemaType?
-    let buddyType: CinemaType?
     let pages: [Page]
 
     init?(year: Int, all: [Visit], perspective: Perspective, buddyName: String) {
@@ -65,6 +76,9 @@ struct YearStory {
         let strongest = review.months.indices.filter { review.months[$0] == most }
         bestMonth = strongest.first ?? 0
         tiedMonth = strongest.count == 2 ? strongest[1] : nil
+        let month = (strongest.first ?? 0) + 1
+        bestMonthDays = Set(visits.map { Calendar.current.dateComponents([.month, .day], from: $0.date) }
+            .filter { $0.month == month }.compactMap(\.day))
 
         let ranking = CinemaRank.ranking(visits, perspective: perspective)
         cinemaName = ranking.first?.cinema.name ?? ""
@@ -73,43 +87,67 @@ struct YearStory {
         cinemaCount = ranking.count
         doors = Self.doors(of: ranking.first?.cinema, visits: visits)
 
+        regularSeat = Self.regularSeat(visits, perspective: perspective)
+
         // Jeder Film nur einmal, mit seiner besten Platzierung.
         var titles = Set<String>()
         let films = visits.rankedByRating(for: perspective).filter { titles.insert(VisitMerge.fold($0.movieTitle)).inserted }
         let ranked = films.enumerated().map { index, visit in
             RankedFilm(id: index + 1, title: visit.movieTitle.isEmpty ? "Ohne Titel" : visit.movieTitle,
-                       cinema: visit.cinema?.name ?? "", rating: visit.movieRating(for: perspective))
+                       cinema: visit.cinema?.name ?? "", rating: visit.movieRating(for: perspective), date: visit.date)
         }
         top = Array(ranked.prefix(3))
         flop = ranked.count > 3 ? ranked.last : nil
         average = review.average
         together = perspective == .both ? review.together : 0
         taste = TasteComparison(all.inYear(year))
-        let type = CinemaType.of(year: year, all: all, perspective: perspective, buddyName: buddyName)
-        self.type = type
-        func personal(_ person: Perspective, except: [CinemaType.Kind]) -> CinemaType? {
-            guard perspective == .both else { return nil }
-            return CinemaType.personal(year: year, all: all, perspective: person, buddyName: buddyName, except: except)
-        }
-        let own = personal(.me, except: [type.kind])
-        ownType = own
-        // Beide sollen verschiedene Typen bekommen.
-        buddyType = personal(.buddy, except: [type.kind] + (own.map { [$0.kind] } ?? []))
 
         var pages: [Page] = [.intro, .count]
         if most > 1 { pages.append(.month) }
         if !ranking.isEmpty { pages.append(.cinema) }
+        if regularSeat != nil { pages.append(.seat) }
         if !top.isEmpty { pages.append(.top) }
         if flop != nil { pages.append(.flop) }
         if !taste.films.isEmpty { pages.append(.duel) }
-        self.pages = pages + [.type, .finale]
+        self.pages = pages + [.finale]
+    }
+
+    private static func photo(_ hall: Hall) -> Data? {
+        hall.photoData ?? hall.photos.sorted { $0.date > $1.date }.lazy.compactMap(\.data).first ?? hall.buddyPhotoData
+    }
+
+    private static func regularSeat(_ visits: [Visit], perspective: Perspective) -> RegularSeat? {
+        // Ein Platz gehört einer Person: Auch bei „Beide“ zählen die eigenen Besuche.
+        let person: Perspective = perspective == .buddy ? .buddy : .me
+        struct Candidate { let hall: Hall; let position: SeatPosition; var count: Int; var latest: Date; var rating: Double }
+        var candidates: [String: Candidate] = [:]
+        for visit in visits where person == .buddy || !visit.byBuddy {
+            guard let hall = visit.hall, hall.hasPlan else { continue }
+            let layout = hall.layout
+            for position in Set(visit.seats) where layout.isSeat(position) {
+                let key = "\(hall.persistentModelID.hashValue)|\(position.key)"
+                if var known = candidates[key] {
+                    known.count += 1
+                    known.latest = max(known.latest, visit.date)
+                    candidates[key] = known
+                } else {
+                    let rating = hall.ratingsByPosition(person)[position]?.seatScore(for: nil)?.value ?? 0
+                    candidates[key] = Candidate(hall: hall, position: position, count: 1, latest: visit.date, rating: rating)
+                }
+            }
+        }
+        let best = candidates.values.max { a, b in
+            (a.count, a.rating, a.latest, b.position.column) < (b.count, b.rating, b.latest, a.position.column)
+        }
+        // Lauter Einzelbesuche ohne Bewertung ergeben keinen Stammplatz.
+        guard let best, best.count > 1 || best.rating > 0 else { return nil }
+        let hall = best.hall
+        let door = Door(id: 0, name: "", plate: hall.doorPlate, photo: photo(hall))
+        return RegularSeat(cinema: hall.cinema?.name ?? "", hall: hall.shownName, door: door, layout: hall.layout, position: best.position, count: best.count)
     }
 
     private static func doors(of cinema: Cinema?, visits: [Visit]) -> [Door] {
         guard let cinema else { return [] }
-        func photo(_ hall: Hall) -> Data? {
-            hall.photoData ?? hall.photos.sorted { $0.date > $1.date }.lazy.compactMap(\.data).first
-        }
         struct Candidate { let hall: Hall; let visits: Int; let photo: Data? }
         // Importierte Besuche nennen oft keinen Saal; dann zählen auch Säle, von denen es ein Foto gibt.
         var halls: [Candidate] = []
@@ -148,12 +186,12 @@ struct YearStory {
         return month == 1 && day <= 15 ? year - 1 : nil
     }
 
-    /// Jüngstes abgeschlossenes Jahr mit genug Besuchen, ganzjährig unter „Gesehene Filme“.
+    /// Abgeschlossene Jahre mit genug Besuchen, neueste zuerst; ganzjährig unter „Gesehene Filme“.
     /// Das laufende Jahr zählt ab dem 15. Dezember dazu.
-    static func latestYear(in seen: [Visit], now: Date = today) -> Int? {
+    static func availableYears(in seen: [Visit], now: Date = today) -> [Int] {
         let current = Calendar.current.component(.year, from: now)
         let last = seasonYear(now: now) == current ? current : current - 1
-        return seen.years.first { $0 <= last && seen.inYear($0).count >= minimumVisits }
+        return seen.years.filter { $0 <= last && seen.inYear($0).count >= minimumVisits }
     }
 
     /// Heutiges Datum; zum Prüfen mit `-storyToday 2027-01-16` verstellbar (nur DEBUG).

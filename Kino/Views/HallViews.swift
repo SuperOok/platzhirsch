@@ -172,7 +172,7 @@ struct HallDetailView: View {
                 Section("Notizen") { Text(hall.notes) }
             }
 
-            if let data = hall.photoData, let image = UIImage(data: data) {
+            if let data = hall.coverPhoto, let image = UIImage(data: data) {
                 Section {
                     Button { showingGallery = true } label: {
                         Image(uiImage: image)
@@ -181,6 +181,9 @@ struct HallDetailView: View {
                             .frame(height: 180)
                             .frame(maxWidth: .infinity)
                             .clipped()
+                            .overlay(alignment: .bottomLeading) {
+                                if hall.coverIsFromBuddy { BuddyPhotoBadge().padding(10) }
+                            }
                     }
                     .buttonStyle(.plain)
                     .listRowInsets(EdgeInsets())
@@ -232,7 +235,7 @@ struct HallDetailView: View {
     }
 
     private var photoCount: Int {
-        (hall.photoData == nil ? 0 : 1) + hall.photos.count + (hall.planImageData == nil ? 0 : 1)
+        (hall.coverPhoto == nil ? 0 : 1) + hall.photos.count + (hall.planImageData == nil ? 0 : 1)
     }
 }
 

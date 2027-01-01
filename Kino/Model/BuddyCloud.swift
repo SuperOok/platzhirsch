@@ -9,6 +9,7 @@ import Observation
 /// sie. Der Buddy nimmt die Einladung an und sieht die Zone in seiner geteilten Datenbank.
 /// In der Zone liegt pro Person genau ein Eintrag: ihr Kino-Paket als Datei. Beim Abgleich wird
 /// das eigene Paket hochgeladen und das des Buddys mit der vorhandenen Logik eingelesen.
+/// Dazu kommt je Titelbild eines Saals ein Eintrag, siehe `BuddyPhotos`.
 @MainActor
 @Observable
 final class BuddyCloud {
@@ -111,7 +112,9 @@ final class BuddyCloud {
         do {
             try await requireAccount()
             let me = try await container.userRecordID().recordName
-            let records = try await fetchPackages(in: zoneID)
+            let listed = try await fetchRecords(in: zoneID)
+            let records = listed.filter { $0.recordType == Self.recordType }
+            let photos = listed.filter { $0.recordType == BuddyPhotos.recordType }
 
             // 1. Eigenes Paket hochladen.
             let cinemas = try context.fetch(FetchDescriptor<Cinema>())
@@ -139,6 +142,10 @@ final class BuddyCloud {
                     lastImportSummary = "\(summary.seatRatings) Platzbewertungen, \(summary.visits + summary.visitedTogether) Besuche"
                 }
             }
+
+            // 3. Titelbilder der Säle; nach dem Einlesen, damit neue Säle schon angelegt sind.
+            try await BuddyPhotos.upload(from: context, me: me, listed: photos, zoneID: zoneID, database: database)
+            try await BuddyPhotos.download(into: context, me: me, listed: photos, database: database)
             lastSync = .now
             defaults.set(lastSync, forKey: "buddyCloudLastSync")
             status = .idle
@@ -154,19 +161,21 @@ final class BuddyCloud {
     /// Wird nach dem Annehmen einer Einladung gesetzt, damit die Oberfläche gleich abgleicht.
     var needsSync = false
 
-    private func fetchPackages(in zoneID: CKRecordZone.ID) async throws -> [CKRecord] {
+    /// Alle Einträge der Zone; die Saalfotos selbst werden dabei nicht mitgeladen.
+    private func fetchRecords(in zoneID: CKRecordZone.ID) async throws -> [CKRecord] {
         var records: [CKRecord] = []
         var token: CKServerChangeToken?
         var more = true
         while more {
-            let changes = try await database.recordZoneChanges(inZoneWith: zoneID, since: token)
+            let changes = try await database.recordZoneChanges(inZoneWith: zoneID, since: token,
+                                                                 desiredKeys: ["sender", "created", "paket"] + BuddyPhotos.listKeys)
             for (_, result) in changes.modificationResultsByID {
                 if case .success(let modification) = result { records.append(modification.record) }
             }
             token = changes.changeToken
             more = changes.moreComing
         }
-        return records.filter { $0.recordType == Self.recordType }
+        return records
     }
 
     // MARK: Beenden

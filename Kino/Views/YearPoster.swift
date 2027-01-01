@@ -5,7 +5,7 @@ import SwiftUI
 struct YearPoster: View {
     let story: YearStory
 
-    static let size = CGSize(width: 360, height: 580)
+    static let size = CGSize(width: 360, height: 606)
 
     private let cream = Color(red: 0.98, green: 0.93, blue: 0.84)
 
@@ -92,6 +92,16 @@ struct YearPoster: View {
                 .padding(.vertical, -8)
             Text("\(story.visitCount) Mal ging der Vorhang auf")
                 .font(.system(size: 15, design: .serif).italic())
+            if let average = story.average {
+                HStack(spacing: 4) {
+                    Text("Im Schnitt")
+                    Image(systemName: "star.fill").font(.system(size: 9)).foregroundStyle(Theme.gold)
+                    Text(average.scoreText)
+                }
+                .font(.system(size: 13, design: .serif).italic())
+                .foregroundStyle(cream.opacity(0.85))
+                .padding(.top, 3)
+            }
         }
         .lineLimit(1)
         .minimumScaleFactor(0.6)
@@ -113,14 +123,28 @@ struct YearPoster: View {
                         .frame(maxWidth: 190)
                     laurel("laurel.trailing")
                 }
-                .frame(height: 84)
+                .frame(height: 78)
                 HStack(spacing: 7) {
                     PreciseStars(value: best.rating, size: 13)
                     Text(best.rating.scoreText).font(.system(size: 16, weight: .bold, design: .serif)).foregroundStyle(Theme.gold)
                 }
+                if let flop = story.flop {
+                    VStack(spacing: 2) {
+                        Text("FLOP DES JAHRES")
+                            .font(.system(size: 7.5, weight: .bold)).tracking(1.5)
+                            .foregroundStyle(cream.opacity(0.6))
+                        Text("\(flop.title) (\(flop.rating.scoreText))")
+                            .font(.system(size: 13, weight: .semibold, design: .serif))
+                            .foregroundStyle(cream.opacity(0.85))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.6)
+                            .frame(maxWidth: 230)
+                    }
+                    .padding(.top, 5)
+                }
             }
         } else {
-            Text(story.type.title).font(.system(size: 30, weight: .bold, design: .serif))
+            Text("Film ab!").font(.system(size: 30, weight: .bold, design: .serif))
         }
     }
 
@@ -191,10 +215,10 @@ struct YearPoster: View {
     }
 
     private var creditLine: String {
-        var parts = ["Kinotyp: \(story.type.title)"]
+        var parts: [String] = []
+        if story.perspective == .both { parts.append("Dein Kinobuddy: \(story.buddyName)") }
         if story.together > 0 { parts.append("\(story.together) Mal gemeinsam") }
-        if let average = story.average { parts.append("Ø \(average.scoreText) Sterne") }
-        if let flop = story.flop { parts.append("Flop: \(flop.title)") }
+        parts.append(story.cinemaCount == 1 ? "Ein Kino" : "\(story.cinemaCount) Kinos")
         return parts.joined(separator: " · ")
     }
 

@@ -972,7 +972,8 @@ struct VisitsView: View {
                     PerspectivePicker(perspective: $perspective)
                 }
             }
-            if let year = YearStory.latestYear(in: shown) {
+            let storyYears = YearStory.availableYears(in: shown)
+            if let year = storyYears.first {
                 Section {
                     Button {
                         playing = StoryRequest(year: year, visits: visits, perspective: perspective)
@@ -981,6 +982,12 @@ struct VisitsView: View {
                     }
                     .buttonStyle(.plain)
                     .cardRow()
+                    if storyYears.count > 1 {
+                        StoryYearPicker(years: storyYears) {
+                            playing = StoryRequest(year: $0, visits: visits, perspective: perspective)
+                        }
+                        .cardRow()
+                    }
                 }
             }
             if !shown.isEmpty {
@@ -1242,5 +1249,33 @@ enum BuddySettings {
     static var name: String {
         let stored = UserDefaults.standard.string(forKey: "buddyName") ?? ""
         return stored.isEmpty ? "Buddy" : stored
+    }
+}
+
+/// Jahre zum Abspielen des Rückblicks; ein Tipp startet das jeweilige Jahr.
+private struct StoryYearPicker: View {
+    let years: [Int]
+    let play: (Int) -> Void
+
+    var body: some View {
+        ScrollView(.horizontal) {
+            HStack(spacing: 8) {
+                ForEach(years, id: \.self) { year in
+                    Button { play(year) } label: {
+                        Label(String(year), systemImage: "play.fill")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(Theme.gold)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 8)
+                            .background(Capsule().fill(Theme.gold.opacity(0.12)))
+                            .overlay(Capsule().strokeBorder(Theme.gold.opacity(0.5), lineWidth: 1))
+                            .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Rückblick \(String(year)) abspielen")
+                }
+            }
+        }
+        .scrollIndicators(.hidden)
     }
 }

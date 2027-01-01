@@ -184,7 +184,7 @@ enum BuddyExchange {
         for dto in package.cinemas {
             summary.cinemas += 1
             let cinema: Cinema
-            if let match = existing.first(where: { fold($0.name) == fold(dto.name) && (fold($0.city) == fold(dto.city) || $0.city.isEmpty || dto.city.isEmpty) }) {
+            if let match = existing.first(where: { matches($0, name: dto.name, city: dto.city) }) {
                 cinema = match
             } else {
                 cinema = Cinema(name: dto.name, city: dto.city)
@@ -357,7 +357,12 @@ enum BuddyExchange {
         try context.save()
     }
 
-    private static func fold(_ s: String) -> String {
+    /// Dasselbe Kino: gleicher Name, gleiche oder fehlende Stadt.
+    static func matches(_ cinema: Cinema, name: String, city: String) -> Bool {
+        fold(cinema.name) == fold(name) && (fold(cinema.city) == fold(city) || cinema.city.isEmpty || city.isEmpty)
+    }
+
+    static func fold(_ s: String) -> String {
         s.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current)
             .trimmingCharacters(in: .whitespaces)
     }

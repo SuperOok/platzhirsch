@@ -15,7 +15,7 @@ struct HallGalleryView: View {
     @State private var viewing: PhotoItem?
     @State private var deleting: Entry?
 
-    private enum Kind { case cover, extra(HallPhoto), plan }
+    private enum Kind { case cover, buddy, extra(HallPhoto), plan }
 
     private struct Entry: Identifiable {
         let id: String
@@ -27,6 +27,7 @@ struct HallGalleryView: View {
     private var entries: [Entry] {
         var result: [Entry] = []
         if let data = hall.photoData { result.append(Entry(id: "cover", data: data, caption: "Titelbild", kind: .cover)) }
+        if hall.coverIsFromBuddy, let data = hall.buddyPhotoData { result.append(Entry(id: "buddy", data: data, caption: nil, kind: .buddy)) }
         for photo in hall.photos.sorted(by: { $0.date > $1.date }) {
             if let data = photo.data {
                 result.append(Entry(id: "\(photo.persistentModelID.hashValue)", data: data, caption: nil, kind: .extra(photo)))
@@ -42,7 +43,8 @@ struct HallGalleryView: View {
                 LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
                     let all = entries
                     ForEach(Array(all.enumerated()), id: \.element.id) { index, entry in
-                        Button { viewing = PhotoItem(photos: all.map(\.data), index: index) } label: {
+                        Button { viewing = PhotoItem(photos: all.map(\.data), index: index,
+                                                     locked: Set(all.indices.filter { all[$0].id == "buddy" })) } label: {
                             tile(entry)
                         }
                         .buttonStyle(.plain)
@@ -139,6 +141,8 @@ struct HallGalleryView: View {
                         .padding(.vertical, 4)
                         .background(Capsule().fill(.black.opacity(0.6)))
                         .padding(8)
+                } else if case .buddy = entry.kind {
+                    BuddyPhotoBadge().padding(8)
                 }
             }
             .overlay(
@@ -152,6 +156,8 @@ struct HallGalleryView: View {
         switch entry.kind {
         case .cover:
             Button("Titelbild löschen", systemImage: "trash", role: .destructive) { deleting = entry }
+        case .buddy:
+            Button("Als eigenes Titelbild übernehmen", systemImage: "photo.artframe") { hall.photoData = hall.buddyPhotoData }
         case .extra(let photo):
             Button("Als Titelbild verwenden", systemImage: "photo.artframe") {
                 let previous = hall.photoData
@@ -167,6 +173,8 @@ struct HallGalleryView: View {
     private func delete(_ entry: Entry) {
         switch entry.kind {
         case .cover: hall.photoData = nil
+        // Gehört dem Buddy und käme beim nächsten Abgleich wieder.
+        case .buddy: return
         case .extra(let photo): remove(photo)
         case .plan: hall.planImageData = nil
         }
@@ -192,6 +200,20 @@ struct HallGalleryView: View {
 }
 
 // MARK: - Bausteine der Saalansicht
+
+/// Kennzeichnet ein Saalfoto, das vom Buddy stammt.
+struct BuddyPhotoBadge: View {
+    var body: some View {
+        HStack(spacing: 5) {
+            BuddyIcon(size: 16)
+            Text("von \(BuddySettings.name)").font(.caption2.weight(.semibold)).foregroundStyle(.white)
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
+        .background(Capsule().fill(.black.opacity(0.6)))
+        .accessibilityElement(children: .combine)
+    }
+}
 
 /// Auswahl des Heatmap-Kriteriums als Chips (nil = Gesamt).
 struct CriterionChips: View {

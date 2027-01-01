@@ -146,6 +146,9 @@ final class Hall {
     @Attribute(.externalStorage) var planImageData: Data?
     /// Eigenes Foto des Saals – unabhängig von Platzfotos.
     @Attribute(.externalStorage) var photoData: Data?
+    /// Titelbild des Buddys aus dem iCloud-Abgleich; angezeigt nur ohne eigenes Foto (`coverPhoto`).
+    @Attribute(.externalStorage) var buddyPhotoData: Data?
+    var buddyPhotoVersion: String = ""
     /// Vorgemerkte Plätze („beim nächsten Mal ausprobieren“), als `SeatPosition.key`.
     var bookmarkedCells: [String] = []
     /// Besondere Plätze (Love Seat, Fußablage …) als „Art@Reihe:Spalte“.

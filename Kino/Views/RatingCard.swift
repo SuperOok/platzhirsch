@@ -264,7 +264,7 @@ struct HallDoor: View {
             ZStack {
                 DoorShape()
                     .fill(LinearGradient(colors: [Theme.velvet, Theme.velvetDark], startPoint: .top, endPoint: .bottom))
-                if let data = hall.photoData, let image = UIImage(data: data) {
+                if let data = hall.coverPhoto, let image = UIImage(data: data) {
                     Image(uiImage: image)
                         .resizable()
                         .scaledToFill()
