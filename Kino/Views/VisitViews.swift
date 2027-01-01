@@ -961,6 +961,8 @@ struct VisitsView: View {
     @State private var capturing = false
     @AppStorage("perspective") private var perspective: Perspective = .me
 
+    @State private var playing: StoryRequest?
+
     private var shown: [Visit] { visits.seen(from: perspective) }
 
     var body: some View {
@@ -968,6 +970,17 @@ struct VisitsView: View {
             if visits.contains(where: { $0.byBuddy || $0.buddyMovieRating > 0 }) {
                 Section {
                     PerspectivePicker(perspective: $perspective)
+                }
+            }
+            if let year = YearStory.latestYear(in: shown) {
+                Section {
+                    Button {
+                        playing = StoryRequest(year: year, visits: visits, perspective: perspective)
+                    } label: {
+                        YearStoryTicket(year: year, perspective: perspective)
+                    }
+                    .buttonStyle(.plain)
+                    .cardRow()
                 }
             }
             if !shown.isEmpty {
@@ -1012,6 +1025,7 @@ struct VisitsView: View {
             }
         }
         .navigationTitle("Kinobesuche")
+        .fullScreenCover(item: $playing) { YearStoryView(story: $0.story) }
         .toolbar {
             Button("Ticket erfassen", systemImage: "ticket") { capturing = true }
         }

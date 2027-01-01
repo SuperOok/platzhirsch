@@ -127,10 +127,21 @@ struct CinemaListView: View {
     @State private var showingAdd = false
     @State private var capturingVisit = false
     @State private var showingBuddy = false
+    @State private var playing: StoryRequest?
     @State private var deleting: Cinema?
     @Query private var visits: [Visit]
 
     private var visitCount: Int { visits.filter { !$0.byBuddy && !$0.planned }.count }
+    /// Mit Buddy-Daten erzählt der Rückblick das gemeinsame Jahr.
+    private var storyPerspective: Perspective {
+        visits.contains { $0.byBuddy || $0.buddyMovieRating > 0 } ? .both : .me
+    }
+    /// Jahr des Rückblicks, solange Saison ist und genug Besuche vorliegen.
+    private var storyYear: Int? {
+        YearStory.seasonYear().flatMap { year in
+            visits.seen(from: storyPerspective).inYear(year).count >= YearStory.minimumVisits ? year : nil
+        }
+    }
     private var plannedVisits: [Visit] { visits.filter(\.planned).sorted { $0.date < $1.date } }
 
     var body: some View {
@@ -143,6 +154,14 @@ struct CinemaListView: View {
                         collectionCard(.bookmarks)
                         sectionHeading("Kinobesuche")
                             .padding(.top, 8)
+                        if let storyYear {
+                            Button {
+                                playing = StoryRequest(year: storyYear, visits: visits, perspective: storyPerspective)
+                            } label: {
+                                YearStoryTicket(year: storyYear, perspective: storyPerspective)
+                            }
+                            .buttonStyle(.plain)
+                        }
                         if !plannedVisits.isEmpty {
                             NavigationLink(value: PlannedVisitsRoute()) {
                                 PlannedVisitsTicket(visits: plannedVisits)
@@ -259,6 +278,7 @@ struct CinemaListView: View {
             .sheet(isPresented: $showingAdd) { CinemaEditView(cinema: nil) }
             .sheet(isPresented: $capturingVisit) { VisitCaptureView() }
             .sheet(isPresented: $showingBuddy) { BuddyView() }
+            .fullScreenCover(item: $playing) { YearStoryView(story: $0.story) }
             .confirmationDialog("„\(deleting?.name ?? "")“ löschen?",
                                 isPresented: Binding { deleting != nil } set: { if !$0 { deleting = nil } },
                                 titleVisibility: .visible, presenting: deleting) { cinema in

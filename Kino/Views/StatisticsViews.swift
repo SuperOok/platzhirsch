@@ -12,7 +12,10 @@ struct StatisticsView: View {
     private enum Order: String, CaseIterable { case visits = "Besuche", rating = "Filmnote" }
 
     @State private var period: Period = .newest
+    /// Jahr des Geschmacksvergleichs; `nil` = alle Jahre.
+    @State private var tasteYear: Int?
     @State private var order: Order = .visits
+    @State private var playing: StoryRequest?
 
     private var hasBuddy: Bool { visits.contains { $0.byBuddy || $0.buddyMovieRating > 0 } }
     private var perspective: Perspective { hasBuddy ? storedPerspective : .me }
@@ -21,7 +24,8 @@ struct StatisticsView: View {
         let seen = visits.seen(from: perspective)
         let years = seen.years
         let year: Int? = switch period {
-        case .newest: years.first
+        // Ein gerade begonnenes Jahr mit ein, zwei Besuchen gibt noch nichts her.
+        case .newest: years.first { seen.inYear($0).count >= YearStory.minimumVisits } ?? years.first
         case .all: nil
         case .year(let value): value
         }
@@ -30,7 +34,11 @@ struct StatisticsView: View {
         List {
             if hasBuddy {
                 Section {
-                    TasteCard(comparison: TasteComparison(visits)).cardRow()
+                    yearChips(visits.filter { !$0.planned }.years, selected: tasteYear) { tasteYear = $0 }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 8)
+                        .cardRow()
+                    TasteCard(comparison: TasteComparison(tasteYear.map { visits.inYear($0) } ?? visits)).cardRow()
                 } header: {
                     Text("Geschmacksvergleich")
                 }
@@ -39,23 +47,29 @@ struct StatisticsView: View {
             Section {
                 VStack(alignment: .leading, spacing: 10) {
                     if hasBuddy { PerspectiveChips(perspective: $storedPerspective) }
-                    ScrollView(.horizontal) {
-                        HStack(spacing: 6) {
-                            ForEach(years, id: \.self) { value in
-                                chip(String(value), selected: year == value) { period = .year(value) }
-                            }
-                            chip("Alle", selected: year == nil) { period = .all }
-                        }
-                    }
-                    .scrollIndicators(.hidden)
+                    yearChips(years, selected: year) { period = $0.map { .year($0) } ?? .all }
                 }
                 // Abstand, damit die abgerundete Abschnittsecke die Knöpfe nicht anschneidet.
                 .padding(.horizontal, 10)
                 .padding(.vertical, 8)
                 .cardRow()
+                if let year, review.visits.count >= YearStory.minimumVisits {
+                    Button {
+                        playing = StoryRequest(year: year, visits: visits, perspective: perspective)
+                    } label: {
+                        Label("Rückblick \(String(year)) abspielen", systemImage: "play.fill")
+                            .font(.headline)
+                            .foregroundStyle(Theme.velvetDark)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 13)
+                            .background(Capsule().fill(Theme.gold))
+                    }
+                    .buttonStyle(.plain)
+                    .cardRow()
+                }
                 YearReviewCard(review: review).cardRow()
                 if !review.visits.isEmpty {
-                    YearShareButton(review: review)
+                    YearShareButton(review: review, visits: visits)
                         .font(.subheadline.weight(.semibold))
                         .tint(Theme.gold)
                         .frame(maxWidth: .infinity, alignment: .trailing)
@@ -94,11 +108,24 @@ struct StatisticsView: View {
         .scrollContentBackground(.hidden)
         .background(VelvetBackdrop())
         .navigationTitle("Kino-Statistik")
+        .fullScreenCover(item: $playing) { YearStoryView(story: $0.story) }
     }
 
     private func ranked(_ visits: [Visit]) -> [CinemaRank] {
         let ranking = CinemaRank.ranking(visits, perspective: perspective)
         return order == .visits ? ranking : ranking.sorted { ($0.average ?? 0, $0.rated) > ($1.average ?? 0, $1.rated) }
+    }
+
+    private func yearChips(_ years: [Int], selected: Int?, action: @escaping (Int?) -> Void) -> some View {
+        ScrollView(.horizontal) {
+            HStack(spacing: 6) {
+                ForEach(years, id: \.self) { value in
+                    chip(String(value), selected: selected == value) { action(value) }
+                }
+                chip("Alle", selected: selected == nil) { action(nil) }
+            }
+        }
+        .scrollIndicators(.hidden)
     }
 
     private func chip(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
@@ -135,6 +162,7 @@ private struct TasteCard: View {
                         Text("Übereinstimmung").font(.headline)
                         Text("im Schnitt \(comparison.averageGap.scoreText) Sterne auseinander, \(comparison.films.count) \(comparison.films.count == 1 ? "Film" : "Filme") mit beiden Noten")
                             .font(.caption)
+                            .fixedSize(horizontal: false, vertical: true)
                             .foregroundStyle(.white.opacity(0.65))
                     }
                 }
@@ -144,7 +172,7 @@ private struct TasteCard: View {
             }
             if comparison.missingOwn > 0 || comparison.missingBuddy > 0 {
                 VStack(alignment: .leading, spacing: 2) {
-                    if comparison.missingOwn > 0 { Text("Eigene Note fehlt bei \(count(comparison.missingOwn)), die \(BuddySettings.name) bewertet hat.") }
+                    if comparison.missingOwn > 0 { Text("Eigene Note fehlt bei \(count(comparison.missingOwn)), \(comparison.missingOwn == 1 ? "den" : "die") \(BuddySettings.name) bewertet hat.") }
                     if comparison.missingBuddy > 0 { Text("Note von \(BuddySettings.name) fehlt bei \(count(comparison.missingBuddy)).") }
                 }
                 .font(.caption)
@@ -287,8 +315,10 @@ struct YearReviewCard: View {
 }
 
 /// Gibt den Jahresrückblick als Bild weiter.
+/// Teilt ein einzelnes Jahr als Plakat; „Alle“ und Jahre mit zu wenigen Besuchen als schlichte Karte.
 private struct YearShareButton: View {
     let review: YearReview
+    let visits: [Visit]
     @State private var image: UIImage?
 
     private var key: String {
@@ -308,6 +338,11 @@ private struct YearShareButton: View {
             }
         }
         .task(id: key) {
+            if let year = review.year,
+               let story = YearStory(year: year, all: visits, perspective: review.perspective, buddyName: BuddySettings.name) {
+                image = YearPoster.image(for: story)
+                return
+            }
             let renderer = ImageRenderer(content: YearReviewCard(review: review, isShared: true).frame(width: 380).padding(1))
             renderer.scale = 3
             image = renderer.uiImage

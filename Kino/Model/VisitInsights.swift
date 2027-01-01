@@ -74,6 +74,13 @@ struct TasteComparison {
 
     /// Die größten Meinungsverschiedenheiten (ab einem halben Stern).
     var disputes: [Film] { Array(films.filter { $0.gap >= 0.45 }.sorted { $0.gap > $1.gap }.prefix(3)) }
+    /// Film mit dem kleinsten Abstand (unter einem halben Stern), bei Gleichstand der besser bewertete.
+    var closest: Film? {
+        films.filter { $0.gap < 0.45 }.min {
+            let (a, b) = (($0.gap * 10).rounded(), ($1.gap * 10).rounded())
+            return a == b ? $0.mean > $1.mean : a < b
+        }
+    }
     /// Filme, die beide mit mindestens 3,5 bewertet haben und die kein Streitfall sind.
     var favorites: [Film] {
         let disputed = Set(disputes.map(\.id))

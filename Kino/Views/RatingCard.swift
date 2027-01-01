@@ -283,7 +283,7 @@ struct HallDoor: View {
                 }
                 .padding(.top, 8)
                 // Nummernschild
-                Text(plate)
+                Text(hall.doorPlate)
                     .font(.system(size: 18, weight: .bold, design: .serif))
                     .foregroundStyle(Theme.velvetDark)
                     .frame(width: 34, height: 34)
@@ -326,12 +326,14 @@ struct HallDoor: View {
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
     }
+}
 
+extension Hall {
     /// Nummer aus dem Saalnamen („Saal 3“ → „3“), sonst der Anfangsbuchstabe.
-    private var plate: String {
-        let digits = hall.name.filter(\.isNumber)
+    var doorPlate: String {
+        let digits = name.filter(\.isNumber)
         if !digits.isEmpty { return String(digits.prefix(2)) }
-        return hall.name.first.map { String($0).uppercased() } ?? "?"
+        return name.first.map { String($0).uppercased() } ?? "?"
     }
 }
 
