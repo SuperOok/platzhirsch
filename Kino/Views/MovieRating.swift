@@ -37,7 +37,7 @@ struct PreciseStars: View {
     }
 }
 
-/// Eingabe einer Filmnote von 1,0 bis 5,0 in Zehntelschritten:
+/// Eingabe einer Filmnote von 0,1 bis 5,0 in Zehntelschritten:
 /// über die Sterne wischen oder tippen, mit −/+ fein justieren.
 struct MovieRatingInput: View {
     @Binding var value: Double
@@ -91,12 +91,12 @@ struct MovieRatingInput: View {
     private func set(fromX x: CGFloat, width: CGFloat) {
         guard width > 0 else { return }
         let raw = Double(x / width) * 5
-        value = min(5, max(1, (raw * 10).rounded() / 10))
+        value = min(5, max(0.1, (raw * 10).rounded() / 10))
     }
 
     private func step(_ delta: Double) {
         let base = value > 0 ? value : 3
-        value = min(5, max(1, ((base + delta) * 10).rounded() / 10))
+        value = min(5, max(0.1, ((base + delta) * 10).rounded() / 10))
     }
 
     private func stepButton(_ symbol: String, delta: Double) -> some View {

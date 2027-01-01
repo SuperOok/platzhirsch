@@ -9,7 +9,7 @@ struct SeatMapView: View {
     var favorite: SeatPosition? = nil
     var criterion: Criterion? = nil
     var selected: SeatPosition? = nil
-    /// Weitere hervorgehobene Plätze, z. B. eine Gruppenempfehlung.
+    /// Weitere hervorgehobene Plätze, z. B. die Plätze eines Besuchs.
     var highlighted: Set<SeatPosition> = []
     var isEditing: Bool = false
     /// Ansicht „Beide“: Plätze, die nur der Buddy bewertet hat, schraffiert zeigen.

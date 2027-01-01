@@ -134,15 +134,6 @@ struct HallDetailView: View {
                 Text(criterion.map { "Beste Plätze · \($0.title)" } ?? "Beste Plätze")
             }
 
-            Section {
-                GroupRecommendationCard(hall: hall, perspective: perspective)
-                    .cardRow()
-            } header: {
-                Text("Plätze für die Gruppe")
-            } footer: {
-                Text("Nebeneinander in einer Reihe, ohne Gang dazwischen. Unbewertete Plätze werden aus Nachbarplätzen und Lage geschätzt.")
-            }
-
             // Im Ein-Saal-Kino steht die gemeinsame Bewertung auf der Kinoseite.
             if !hall.isOnlyHall {
                 Section {

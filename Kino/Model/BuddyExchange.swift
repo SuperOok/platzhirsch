@@ -283,6 +283,7 @@ enum BuddyExchange {
                         let isCurrent = !existing.allSharedIDs.isEmpty && existing.allSharedIDs.isSubset(of: v.allIDs)
                         if existing.allSharedIDs.isDisjoint(with: v.allIDs) { existing.withBuddy = true }
                         existing.adopt(ids: v.allIDs)
+                        if let rating = v.movieRating, rating > 0 { existing.buddyMovieRating = rating }
                         if !isCurrent {
                             if existing.movieTitle.isEmpty { existing.movieTitle = v.movieTitle }
                             existing.addSeats(v.seatKeys, in: hall)
@@ -313,6 +314,7 @@ enum BuddyExchange {
                         visit.planned = isPlanned
                         visit.withBuddy = true
                         visit.adopt(ids: v.allIDs)
+                        visit.buddyMovieRating = v.movieRating ?? 0
                         visit.cinema = cinema
                         visit.hall = hall
                         if isPlanned {
@@ -350,6 +352,8 @@ enum BuddyExchange {
         try context.fetch(FetchDescriptor<HallComment>(predicate: #Predicate { $0.byBuddy })).forEach(context.delete)
         try context.fetch(FetchDescriptor<CinemaRating>(predicate: #Predicate { $0.byBuddy })).forEach(context.delete)
         try context.fetch(FetchDescriptor<Visit>(predicate: #Predicate { $0.byBuddy })).forEach(context.delete)
+        // Gemeinsame Besuche bleiben, nur die Filmbewertung des Buddys geht.
+        try context.fetch(FetchDescriptor<Visit>(predicate: #Predicate { $0.buddyMovieRating > 0 })).forEach { $0.buddyMovieRating = 0 }
         try context.save()
     }
 

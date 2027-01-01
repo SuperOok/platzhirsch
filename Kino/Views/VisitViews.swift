@@ -786,6 +786,12 @@ struct VisitTicket: View {
                     HStack(spacing: 4) {
                         AntlerShape().fill(Theme.gold).frame(width: 18, height: 10)
                         Text(visit.byBuddy ? BuddySettings.name : "mit \(BuddySettings.name)").font(.caption2)
+                        if !visit.byBuddy, visit.buddyMovieRating > 0 {
+                            Text("★ \(visit.buddyMovieRating.scoreText)")
+                                .font(.caption.bold())
+                                .foregroundStyle(Theme.gold)
+                                .accessibilityLabel("Bewertung von \(BuddySettings.name): \(visit.buddyMovieRating.scoreText)")
+                        }
                     }
                     .foregroundStyle(.white.opacity(0.7))
                 }
@@ -853,16 +859,23 @@ struct VisitDetailView: View {
             }
             if !visit.planned || VisitReminder.isDue(visit) {
             Section("Bewertung des Films") {
-                if visit.byBuddy {
-                    HStack {
-                        BuddyIcon(size: 22)
-                        PreciseStars(value: visit.movieRating, size: 18)
-                        Spacer()
-                        Text(visit.movieRating > 0 ? visit.movieRating.scoreText : "–")
-                            .font(.headline).foregroundStyle(Theme.gold)
-                    }
-                } else {
+                if !visit.byBuddy {
                     MovieRatingInput(value: $visit.movieRating)
+                }
+                if visit.byBuddy || visit.withBuddy {
+                    HStack(spacing: 10) {
+                        BuddyIcon(size: 22)
+                        Text(BuddySettings.name)
+                        Spacer()
+                        if visit.ratingByBuddy > 0 {
+                            PreciseStars(value: visit.ratingByBuddy, size: 16)
+                            Text(visit.ratingByBuddy.scoreText)
+                                .font(.headline).foregroundStyle(Theme.gold)
+                        } else {
+                            Text("noch nicht bewertet").font(.subheadline).foregroundStyle(.secondary)
+                        }
+                    }
+                    .accessibilityElement(children: .combine)
                 }
             }
             }
@@ -948,18 +961,26 @@ struct VisitsView: View {
     @State private var capturing = false
     @AppStorage("perspective") private var perspective: Perspective = .me
 
-    private var shown: [Visit] { visits.filter { !$0.planned && perspective.includes(byBuddy: $0.byBuddy) } }
+    private var shown: [Visit] { visits.seen(from: perspective) }
 
     var body: some View {
         List {
-            if visits.contains(where: \.byBuddy) {
+            if visits.contains(where: { $0.byBuddy || $0.buddyMovieRating > 0 }) {
                 Section {
                     PerspectivePicker(perspective: $perspective)
                 }
             }
             if !shown.isEmpty {
                 Section {
-                    VisitStatistics(visits: shown).cardRow()
+                    VisitStatistics(visits: shown, perspective: perspective).cardRow()
+                    NavigationLink(value: StatisticsRoute()) {
+                        Label("Vergleich, Rückblick, Rangliste", systemImage: "chart.bar.xaxis")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(Theme.gold)
+                            .padding(.vertical, 8)
+                            .padding(.leading, 6)
+                    }
+                    .cardRow()
                 } header: {
                     Text("Statistik")
                 }
@@ -1005,6 +1026,8 @@ struct VisitsView: View {
 /// Kennzahlen und Verlauf der Kinobesuche.
 struct VisitStatistics: View {
     let visits: [Visit]
+    /// Wessen Filmbewertungen zählen.
+    var perspective: Perspective = .me
 
     private struct MonthCount: Identifiable {
         let month: Date
@@ -1056,10 +1079,11 @@ struct VisitStatistics: View {
                 if let hall = topHall?.first, !hall.isOnlyHall {
                     fact("door.left.hand.open", "Häufigster Saal", "\(hall.cinema?.name ?? "") \(hall.name) · \(topHall!.count)×")
                 }
-                if let best = visits.filter({ $0.movieRating > 0 }).max(by: { ($0.movieRating, $0.date) < ($1.movieRating, $1.date) }) {
-                    fact("star.fill", "Bester Film", "\(best.movieTitle.isEmpty ? "Ohne Titel" : best.movieTitle) · \(best.movieRating.scoreText)")
+                if let best = visits.filter({ $0.movieRating(for: perspective) > 0 })
+                    .max(by: { ($0.movieRating(for: perspective), $0.date) < ($1.movieRating(for: perspective), $1.date) }) {
+                    fact("star.fill", "Bester Film", "\(best.movieTitle.isEmpty ? "Ohne Titel" : best.movieTitle) · \(best.movieRating(for: perspective).scoreText)")
                 }
-                let ratedFilms = visits.map(\.movieRating).filter { $0 > 0 }
+                let ratedFilms = visits.map { $0.movieRating(for: perspective) }.filter { $0 > 0 }
                 if ratedFilms.count > 1 {
                     fact("chart.bar", "Ø Filmbewertung", (ratedFilms.reduce(0, +) / Double(ratedFilms.count)).scoreText)
                 }
@@ -1133,8 +1157,18 @@ struct CinemaVisitsSection: View {
                         }
                         .frame(width: 26)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(visit.movieTitle.isEmpty ? "Ohne Titel" : visit.movieTitle)
-                                .font(.body.weight(.semibold))
+                            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                                Text(visit.movieTitle.isEmpty ? "Ohne Titel" : visit.movieTitle)
+                                    .font(.body.weight(.semibold))
+                                Spacer(minLength: 0)
+                                if !visit.byBuddy, visit.buddyMovieRating > 0 {
+                                    BuddyIcon(size: 16)
+                                    Text("★ \(visit.buddyMovieRating.scoreText)")
+                                        .font(.caption.bold())
+                                        .foregroundStyle(Theme.gold)
+                                        .accessibilityLabel("Bewertung von \(BuddySettings.name): \(visit.buddyMovieRating.scoreText)")
+                                }
+                            }
                             Text(([visit.movieRating > 0 ? "★ \(visit.movieRating.scoreText)" : nil,
                                    visit.date.formatted(date: .abbreviated, time: .omitted), visit.hall?.shownName]
                                   + [visit.hall.flatMap { h in visit.seats.isEmpty ? nil : h.layout.seatsText(visit.seats) }])

@@ -412,7 +412,7 @@ extension Hall {
 final class Visit {
     var date: Date = Date.now
     var movieTitle: String = ""
-    /// Bewertung des Films, 1,0 bis 5,0 (0 = nicht bewertet).
+    /// Bewertung des Films, 0,1 bis 5,0 (0 = nicht bewertet).
     var movieRating: Double = 0
     var notes: String = ""
     /// Plätze des Besuchs als `SeatPosition.key`.
@@ -433,12 +433,29 @@ final class Visit {
     var sharedID: String = ""
     /// Weitere Kennungen, wenn beide denselben Besuch erfasst haben und er zusammengeführt wurde.
     var mergedIDs: [String] = []
+    /// Filmbewertung des Buddys bei einem gemeinsamen Besuch, 0,1 bis 5,0 (0 = nicht bewertet).
+    var buddyMovieRating: Double = 0
     var cinema: Cinema?
     var hall: Hall?
 
     init(date: Date = .now, movieTitle: String = "") {
         self.date = date
         self.movieTitle = movieTitle
+    }
+
+    /// Filmbewertung des Buddys, egal ob gemeinsam oder allein gesehen.
+    var ratingByBuddy: Double { byBuddy ? movieRating : buddyMovieRating }
+
+    /// Filmbewertung aus der gewählten Sicht; bei „Beide“ der Mittelwert der vorhandenen Noten (0 = keine).
+    func movieRating(for perspective: Perspective) -> Double {
+        let own = byBuddy ? 0 : movieRating
+        switch perspective {
+        case .me: return own
+        case .buddy: return ratingByBuddy
+        case .both:
+            let given = [own, ratingByBuddy].filter { $0 > 0 }
+            return given.isEmpty ? 0 : given.reduce(0, +) / Double(given.count)
+        }
     }
 
     var seats: [SeatPosition] {

@@ -49,6 +49,7 @@ enum VisitMerge {
     private static func merge(_ drop: Visit, into keep: Visit, in context: ModelContext) {
         if keep.movieTitle.isEmpty { keep.movieTitle = drop.movieTitle }
         if keep.movieRating == 0 { keep.movieRating = drop.movieRating }
+        if keep.buddyMovieRating == 0 { keep.buddyMovieRating = drop.buddyMovieRating }
         if keep.ticketPhoto == nil { keep.ticketPhoto = drop.ticketPhoto }
         if !drop.notes.isEmpty, drop.notes != keep.notes {
             keep.notes = keep.notes.isEmpty ? drop.notes : keep.notes + "\n\n" + drop.notes
@@ -67,7 +68,7 @@ enum VisitMerge {
         }
     }
 
-    private static func fold(_ s: String) -> String {
+    static func fold(_ s: String) -> String {
         s.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current)
             .filter { $0.isLetter || $0.isNumber }
     }

@@ -409,3 +409,25 @@ nonisolated enum CinemaFeature: String, CaseIterable, Identifiable {
         }
     }
 }
+
+extension HallLayout {
+    /// Kurzbeschreibung mehrerer Plätze, z. B. „Reihe 9 · Platz 5–8“.
+    nonisolated func seatsText(_ seats: [SeatPosition]) -> String {
+        let sorted = seats.sorted { ($0.row, $0.column) < ($1.row, $1.column) }
+        guard let first = sorted.first else { return "" }
+        if sorted.allSatisfy({ $0.row == first.row }) {
+            let numbers = sorted.map(seatNumber).sorted()
+            let consecutive = zip(numbers, numbers.dropFirst()).allSatisfy { $1 == $0 + 1 }
+            let seatPart: String
+            if numbers.count == 1 {
+                seatPart = "Platz \(numbers[0])"
+            } else if consecutive {
+                seatPart = "Plätze \(numbers.first!)–\(numbers.last!)"
+            } else {
+                seatPart = "Plätze " + numbers.map(String.init).joined(separator: ", ")
+            }
+            return "Reihe \(rowLabel(first.row)) · \(seatPart)"
+        }
+        return sorted.map(shortLabel).joined(separator: ", ")
+    }
+}

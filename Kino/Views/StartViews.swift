@@ -220,6 +220,7 @@ struct CinemaListView: View {
             .navigationDestination(for: Hall.self) { HallDetailView(hall: $0) }
             .navigationDestination(for: SeatCollection.self) { SeatCollectionView(collection: $0) }
             .navigationDestination(for: VisitsRoute.self) { _ in VisitsView() }
+            .navigationDestination(for: StatisticsRoute.self) { _ in StatisticsView() }
             .navigationDestination(for: PlannedVisitsRoute.self) { _ in PlannedVisitsView() }
             .navigationDestination(for: MapRoute.self) { _ in CinemaMapView() }
             .navigationDestination(for: Visit.self) { VisitDetailView(visit: $0) }
