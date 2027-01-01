@@ -49,7 +49,10 @@ struct ContentView: View {
                 }
             }
             .preferredColorScheme(appearance.colorScheme)
-            .task { RatingConsolidation.run(context) }
+            .task {
+                RatingConsolidation.run(context)
+                VisitMerge.run(context)
+            }
             .onChange(of: router.pendingVisitID, initial: true) { _, id in
                 guard let id else { return }
                 reminderVisit = try? context.fetch(FetchDescriptor<Visit>(predicate: #Predicate { $0.reminderID == id })).first

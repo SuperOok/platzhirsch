@@ -111,7 +111,7 @@ extension Visit {
     /// Löscht den Besuch samt Erinnerung. Bewertungen von Platz, Saal und Kino bleiben.
     @MainActor
     func delete(from context: ModelContext) {
-        if isShared { Visit.removedSharedIDs.append(sharedID) }
+        if isShared { Visit.removedSharedIDs += allSharedIDs }
         VisitReminder.cancel(self)
         context.delete(self)
         try? context.save()

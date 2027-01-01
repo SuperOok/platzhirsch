@@ -456,7 +456,9 @@ struct VisitCaptureView: View {
         visit.cinema = targetCinema
         visit.hall = targetHall
         try? context.save()
-        if planned { Task { await VisitReminder.schedule(visit) } }
+        // Hat der Buddy dieselbe Vorstellung schon erfasst, wird daraus ein Besuch.
+        VisitMerge.run(context, keeping: visit)
+        if visit.planned { Task { await VisitReminder.schedule(visit) } }
         withAnimation { saved = visit }
     }
 

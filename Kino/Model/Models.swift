@@ -431,6 +431,8 @@ final class Visit {
     var withBuddy: Bool = false
     /// Gemeinsame Kennung, wenn der Besuch per Kino-Paket mit dem Buddy geteilt wird.
     var sharedID: String = ""
+    /// Weitere Kennungen, wenn beide denselben Besuch erfasst haben und er zusammengeführt wurde.
+    var mergedIDs: [String] = []
     var cinema: Cinema?
     var hall: Hall?
 

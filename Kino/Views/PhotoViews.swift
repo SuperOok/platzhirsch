@@ -119,12 +119,16 @@ struct PhotoItem: Identifiable {
 /// Vollbildansicht von Fotos: Wischen zum nächsten Bild, Zoom per Pinch.
 struct PhotoViewer: View {
     let photos: [Data]
+    /// Löscht das Foto mit diesem Index; ohne Aktion bleibt die Ansicht reine Anzeige.
+    var onDelete: ((Int) -> Void)?
     @State private var index: Int
+    @State private var confirmingDelete = false
     @Environment(\.dismiss) private var dismiss
 
     init(data: Data) { self.init(item: PhotoItem(data: data)) }
-    init(item: PhotoItem) {
+    init(item: PhotoItem, onDelete: ((Int) -> Void)? = nil) {
         photos = item.photos
+        self.onDelete = onDelete
         _index = State(initialValue: item.index)
     }
 
@@ -141,9 +145,24 @@ struct PhotoViewer: View {
             .navigationTitle(photos.count > 1 ? "\(index + 1) von \(photos.count)" : "")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                if onDelete != nil {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Foto löschen", systemImage: "trash", role: .destructive) { confirmingDelete = true }
+                            .tint(.red)
+                    }
+                }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Fertig") { dismiss() }
                 }
+            }
+            .alert("Foto löschen?", isPresented: $confirmingDelete) {
+                Button("Löschen", role: .destructive) {
+                    onDelete?(index)
+                    dismiss()
+                }
+                Button("Abbrechen", role: .cancel) {}
+            } message: {
+                Text("Das Foto wird aus der App entfernt.")
             }
         }
         .environment(\.colorScheme, .dark)

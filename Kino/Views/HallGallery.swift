@@ -13,6 +13,7 @@ struct HallGalleryView: View {
     @State private var pickerItems: [PhotosPickerItem] = []
     @State private var showingCamera = false
     @State private var viewing: PhotoItem?
+    @State private var deleting: Entry?
 
     private enum Kind { case cover, extra(HallPhoto), plan }
 
@@ -46,6 +47,18 @@ struct HallGalleryView: View {
                         }
                         .buttonStyle(.plain)
                         .contextMenu { menu(for: entry) }
+                        .overlay(alignment: .topTrailing) {
+                            Menu { menu(for: entry) } label: {
+                                Image(systemName: "ellipsis")
+                                    .font(.subheadline.weight(.bold))
+                                    .foregroundStyle(.white)
+                                    .frame(width: 30, height: 30)
+                                    .background(Circle().fill(.black.opacity(0.6)))
+                                    .frame(width: 44, height: 44)
+                                    .contentShape(Rectangle())
+                            }
+                            .accessibilityLabel("Foto-Optionen")
+                        }
                     }
                 }
                 .padding()
@@ -87,7 +100,19 @@ struct HallGalleryView: View {
             .fullScreenCover(isPresented: $showingCamera) {
                 CameraPicker { add($0) }.ignoresSafeArea()
             }
-            .fullScreenCover(item: $viewing) { PhotoViewer(item: $0) }
+            .fullScreenCover(item: $viewing) { item in
+                PhotoViewer(item: item) { index in
+                    let all = entries
+                    if all.indices.contains(index) { delete(all[index]) }
+                }
+            }
+            .alert("Foto löschen?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
+                   presenting: deleting) { entry in
+                Button("Löschen", role: .destructive) { delete(entry) }
+                Button("Abbrechen", role: .cancel) {}
+            } message: { _ in
+                Text("Das Foto wird aus der App entfernt.")
+            }
         }
     }
 
@@ -126,17 +151,32 @@ struct HallGalleryView: View {
     private func menu(for entry: Entry) -> some View {
         switch entry.kind {
         case .cover:
-            Button("Titelbild entfernen", systemImage: "trash", role: .destructive) { hall.photoData = nil }
+            Button("Titelbild löschen", systemImage: "trash", role: .destructive) { deleting = entry }
         case .extra(let photo):
             Button("Als Titelbild verwenden", systemImage: "photo.artframe") {
                 let previous = hall.photoData
                 hall.photoData = photo.data
-                if let previous { photo.data = previous } else { context.delete(photo) }
+                if let previous { photo.data = previous } else { remove(photo) }
             }
-            Button("Foto löschen", systemImage: "trash", role: .destructive) { context.delete(photo) }
+            Button("Foto löschen", systemImage: "trash", role: .destructive) { deleting = entry }
         case .plan:
-            Button("Vorlage entfernen", systemImage: "trash", role: .destructive) { hall.planImageData = nil }
+            Button("Vorlage löschen", systemImage: "trash", role: .destructive) { deleting = entry }
         }
+    }
+
+    private func delete(_ entry: Entry) {
+        switch entry.kind {
+        case .cover: hall.photoData = nil
+        case .extra(let photo): remove(photo)
+        case .plan: hall.planImageData = nil
+        }
+        try? context.save()
+    }
+
+    /// Erst aus dem Saal lösen, damit Galerie und Fotozähler sofort stimmen.
+    private func remove(_ photo: HallPhoto) {
+        hall.photos.removeAll { $0 === photo }
+        context.delete(photo)
     }
 
     private func add(_ image: UIImage) {

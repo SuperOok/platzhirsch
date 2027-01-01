@@ -75,6 +75,10 @@ nonisolated struct BuddyPackage: Codable {
         var planned: Bool?
         var withBuddy: Bool?
         var sharedID: String?
+        /// Weitere Kennungen eines zusammengeführten Besuchs. Fehlt in Paketen älterer Versionen.
+        var mergedIDs: [String]? = nil
+
+        var allIDs: Set<String> { Set((mergedIDs ?? []) + [sharedID ?? ""]).subtracting([""]) }
     }
 }
 
@@ -127,7 +131,8 @@ enum BuddyExchange {
                     return .init(date: v.date, movieTitle: v.movieTitle, movieRating: v.movieRating > 0 ? v.movieRating : nil,
                                  notes: v.notes, hallName: v.hall?.name, seatKeys: v.seatKeys,
                                  planned: v.planned, withBuddy: v.withBuddy,
-                                 sharedID: v.sharedID.isEmpty ? nil : v.sharedID)
+                                 sharedID: v.sharedID.isEmpty ? nil : v.sharedID,
+                                 mergedIDs: v.mergedIDs.isEmpty ? nil : v.mergedIDs)
                 }
             )
         }, removedShared: Visit.removedSharedIDs)
@@ -159,13 +164,16 @@ enum BuddyExchange {
     @MainActor
     static func importPackage(_ package: BuddyPackage, into context: ModelContext) throws -> ImportSummary {
         try removeBuddyData(from: context)
+        VisitMerge.run(context)
         var summary = ImportSummary(sender: package.sender)
         // Gemeinsame Besuche, die der Buddy gelöscht hat (z. B. doch nicht hingegangen): hier ebenfalls
         // entfernen, solange sie noch geplant sind. Schon besuchte bleiben.
-        let removedThere = Set(package.removedShared ?? [])
+        // Steht der Besuch unter einer anderen Kennung noch im Paket, wurde dort nur das Doppel gelöscht.
+        let alive = package.cinemas.flatMap(\.visits).filter { $0.withBuddy == true }.reduce(into: Set<String>()) { $0.formUnion($1.allIDs) }
+        let removedThere = Set(package.removedShared ?? []).subtracting(alive)
         if !removedThere.isEmpty {
             let own = try context.fetch(FetchDescriptor<Visit>(predicate: #Predicate { !$0.byBuddy && $0.planned }))
-            for visit in own where removedThere.contains(visit.sharedID) {
+            for visit in own where !removedThere.isDisjoint(with: visit.allSharedIDs) && alive.isDisjoint(with: visit.allSharedIDs) {
                 VisitReminder.cancel(visit)
                 context.delete(visit)
             }
@@ -259,14 +267,31 @@ enum BuddyExchange {
 
                 // Gemeinsamer Besuch (Buddy war bzw. ist dabei): beim Empfänger ein eigener Besuch.
                 // Geplant → unter „Geplante Kinobesuche“ mit Erinnerung; schon besucht → unter „Gesehene Filme“.
-                if v.withBuddy == true, let shared = v.sharedID {
+                if v.withBuddy == true, !v.allIDs.isEmpty {
+                    let own = try context.fetch(FetchDescriptor<Visit>(predicate: #Predicate { !$0.byBuddy }))
+                    // Gleiche Kennung, sonst dieselbe Vorstellung, die beide erfasst haben.
+                    let existing = own.first { !v.allIDs.isDisjoint(with: $0.allSharedIDs) }
+                        ?? own.first {
+                            $0.cinema === cinema && VisitMerge.sameShow(date: $0.date, title: $0.movieTitle, together: $0.withBuddy,
+                                                                       otherDate: v.date, otherTitle: v.movieTitle, otherTogether: true)
+                        }
                     // Hier oder beim Buddy gelöscht: nicht wieder anlegen.
-                    if removed.contains(shared) { continue }
-                    let existing = try context.fetch(FetchDescriptor<Visit>(predicate: #Predicate { $0.sharedID == shared && !$0.byBuddy })).first
+                    if existing == nil, !removed.isDisjoint(with: v.allIDs) { continue }
                     let isPlanned = v.planned == true
                     if let existing {
+                        // Kennt der Buddy den Besuch schon zusammengeführt, gilt sein Stand; sonst nur ergänzen.
+                        let isCurrent = !existing.allSharedIDs.isEmpty && existing.allSharedIDs.isSubset(of: v.allIDs)
+                        if existing.allSharedIDs.isDisjoint(with: v.allIDs) { existing.withBuddy = true }
+                        existing.adopt(ids: v.allIDs)
+                        if !isCurrent {
+                            if existing.movieTitle.isEmpty { existing.movieTitle = v.movieTitle }
+                            existing.addSeats(v.seatKeys, in: hall)
+                        }
                         if existing.planned {
-                            if isPlanned {
+                            if isPlanned, !isCurrent {
+                                summary.plannedTogether += 1
+                                Task { await VisitReminder.schedule(existing) }
+                            } else if isPlanned {
                                 // Termin, Film oder Plätze können sich geändert haben.
                                 existing.date = v.date
                                 if !v.movieTitle.isEmpty { existing.movieTitle = v.movieTitle }
@@ -287,7 +312,7 @@ enum BuddyExchange {
                         visit.seatKeys = v.seatKeys
                         visit.planned = isPlanned
                         visit.withBuddy = true
-                        visit.sharedID = shared
+                        visit.adopt(ids: v.allIDs)
                         visit.cinema = cinema
                         visit.hall = hall
                         if isPlanned {
